@@ -1,53 +1,53 @@
-# Editor bottom toolbar — located in KeyflawX 1.7.1
+# Editor bottom add-layer toolbar — KeyflawX 1.7.1
 
-This note pins the location of the bottom add-layer strip shown in the user's editor screenshot (Media, 3D, Text, Solid, Adjustment, Null, Shape). It was traced against the uploaded APK:
+This document records the verified reverse-engineering of the bottom strip in the supplied screenshot: **Media, 3D, Text, Solid, Adjustment, Null, Shape**.
 
-- APK: `keyflawx-1.7.1-custom.apk`
-- Version: 1.7.1 / version code 45
-- Package in the original APK: `com.alluka.keyflawx`
+Baseline APK:
+- `keyflawx-1.7.1-custom.apk`
+- Version 1.7.1 / version code 45
+- Original application ID: `com.alluka.keyflawx`
 - SHA-256: `651ddd146896bc7b8e8113a10ac0bbb38dcb26eb5cfee7b093e8b1d162143bc9`
 - DEX: `classes.dex`
-- UI framework: Jetpack Compose; the bottom strip is not an XML menu or native Android toolbar.
+- UI framework: Jetpack Compose; this is not an XML/native Android menu.
 
 ## Confirmed symbols
 
-### 1. Add-layer categories / list construction
-
-`LG5BExk.v3ytl(...)`
-
-This method builds the layer-type choice data used by the add-layer UI. Its bytecode loads values from the `LrMiNPd` enum, including:
-
-- `AUDIO`, `VIDEO`, and `IMAGE` — the Media group
-- `CAMERA`, `LIGHT`, and `MODEL3D` — the 3D group
-- `TEXT`, `SOLID`, `ADJUSTMENT`, `NULL`, `SHAPE`, and `VECTOR`
-- `GROUP` also appears in the type handling
-
-The method applies type-visibility checks through `LG5BExk.SdXBdlhcv(LrMiNPd;)` and `LG5BExk.TDDkpbJnh(LrMiNPd;)`, so preserve and understand those checks before adding a new category.
-
-### 2. Shared category button composable
+### Shared Compose item component
 
 `LahYTF0COw.K9OlLG(String, LrMiNPd, LBR5hKZl9, long, Modifier, Composer, int)`
 
-This is the shared Compose UI function receiving the category display string and its `LrMiNPd` type. It is the component-level rendering target for a new item in this category strip.
+This is the reusable composable that renders an individual add-layer/category item. It receives:
+- A display string
+- A `LrMiNPd` layer-type enum
+- UI/selection styling and composition state
 
-Confirmed callers include:
-- `LG5BExk.AAWjF6fH(...)`
-- `LmPO2Rf.invoke(...)`
+It also composes a `LmPO2Rf` lambda. That lambda invokes the same composable with captured display/type/state values as part of the Compose content tree.
 
-### 3. Editor composition and type dispatch
+### Layer type enum
 
-- `LG5BExk.whjgU(...)` is the large editor-screen Compose method. It calls `LG5BExk.AAWjF6fH(...)`.
-- `LG5BExk.ojng3(...)` contains per-type add eligibility checks and calls `SdXBdlhcv`.
-- `LG5BExk.oJkJtN(...)` updates state associated with type-selection/add UI.
-- `LrMiNPd` is the layer-type enum. Its `displayName` field is returned by `f6rOkeW()`.
+`LrMiNPd` defines the app's existing layer types:
 
-## Where to add the future Tools section
+`IMAGE`, `VIDEO`, `AUDIO`, `SHAPE`, `SOLID`, `TEXT`, `NULL`, `ADJUSTMENT`, `GROUP`, `CAMERA`, `LIGHT`, `VECTOR`, `MODEL3D`.
 
-Do not add the new section as a label-only change. The proper patch must connect all of these layers:
+Media and 3D are UI groupings, not enum values. Do not add a fake layer enum called `TOOLS`; a Tools entry needs its own UI selection state/action and should not be treated as a project layer.
 
-1. Add the Tools entry to the category data/list assembled by `LG5BExk.v3ytl` (or a dedicated section model if cleaner).
-2. Reuse the shared Compose category-button style in `LahYTF0COw.K9OlLG` so it matches the existing row.
-3. Add a selected state and click action that opens the Tools panel/content.
-4. Keep existing `LrMiNPd` cases and feature-visibility behavior unchanged; a Tools section should not masquerade as an existing media, shape, or adjustment layer type.
+### Main editor composition
 
-The code is R8-obfuscated, so these are the APK-specific class/method symbols rather than original source names. Re-check them against the same baseline APK before applying bytecode offsets; offsets must never be copied across app versions.
+`LG5BExk.whjgU(...)` is the large editor-screen Compose function. It calls `LG5BExk.AAWjF6fH(...)`, which resolves a selected layer-model value and delegates to `LahYTF0COw.K9OlLG(...)`.
+
+### Selection/state handler
+
+`LG5BExk.v3ytl(...)` is a state/selection handler. It inspects a selected type and updates several state values; it is **not** the composable that builds the visible category row.
+
+Other related methods include:
+- `LG5BExk.ojng3(...)` — add-type eligibility checks
+- `LG5BExk.oJkJtN(...)` — updates type-selection state
+- `LG5BExk.SdXBdlhcv(LrMiNPd)` and `LG5BExk.TDDkpbJnh(LrMiNPd)` — type checks
+
+## Current status of the Tools insertion point
+
+The item renderer and selection logic are identified. The exact parent builder/data source responsible for creating the seven visible category entries has **not yet been isolated**. The one call to `AAWjF6fH` from the main Compose body is not, by itself, proof that this is the row builder.
+
+Do not patch the enum, rename Vector, or repurpose an existing layer category as Tools. That would either alter project-layer behavior or risk replacing an existing button. The next safe reverse-engineering step is to trace the parent composable that calls `LahYTF0COw.K9OlLG` and supplies the category items, then add a separate Tools item and its own selected state/panel callback.
+
+The classes are R8-obfuscated. Always re-check these symbols against the exact APK version before applying code-unit offsets.
