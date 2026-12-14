@@ -91,8 +91,8 @@ jobs:
           matches.sort(key=lambda item: item[0], reverse=True)
           asset = matches[0][1]
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"asset_api_url=https://api.github.com/repos/{repo}/releases/assets/{asset['id']}\\n")
-              output.write(f"asset_size={asset['size']}\\n")
+              output.write(f"asset_api_url=https://api.github.com/repos/{repo}/releases/assets/{asset['id']}\n")
+              output.write(f"asset_size={asset['size']}\n")
           print(f"Using Release asset: {asset['name']} ({asset['size']} bytes)")
           PY
 
@@ -103,10 +103,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p input work dist
-          curl --fail --location --silent --show-error --retry 3 \\
-            -H "Accept: application/octet-stream" \\
-            -H "Authorization: Bearer $GH_TOKEN" \\
-            -H "X-GitHub-Api-Version: 2022-11-28" \\
+          curl --fail --location --silent --show-error --retry 3 \
+            -H "Accept: application/octet-stream" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
             "$APK_ASSET_API_URL" -o input/base.apk
           test -s input/base.apk
           unzip -tq input/base.apk
