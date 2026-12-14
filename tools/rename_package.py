@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Change an APK's Android application ID without renaming its compiled Java/Kotlin classes.
+"""Change only the Android application ID in a decoded Apktool project.
 
-The compiled class namespace is deliberately preserved. Manifest component class
-names are expanded to their original fully-qualified names before changing the
-manifest package so relative names do not accidentally resolve to the new ID.
+Crucially, this does NOT rewrite Smali strings or resource XML. The compiled
+class namespace stays com.alluka.keyflawx, and the app contains reflection and
+stack-trace comparisons that deliberately refer to those original class names.
 """
 from __future__ import annotations
-
 import argparse
 import re
 import sys
@@ -16,15 +15,17 @@ from pathlib import Path
 ANDROID_NS = "http://schemas.android.com/apk/res/android"
 ANDROID = f"{{{ANDROID_NS}}}"
 COMPONENT_TAGS = {
-    "application",
-    "activity",
-    "activity-alias",
-    "service",
-    "receiver",
-    "provider",
-    "instrumentation",
+    "application", "activity", "activity-alias", "service",
+    "receiver", "provider", "instrumentation",
 }
-CLASS_ATTRIBUTES = {"name", "targetActivity", "backupAgent", "appComponentFactory", "manageSpaceActivity"}
+CLASS_ATTRIBUTES = {
+    "name", "targetActivity", "backupAgent",
+    "appComponentFactory", "manageSpaceActivity",
+}
+PACKAGE_MANIFEST_ATTRIBUTES = {
+    "authorities", "permission", "readPermission", "writePermission",
+    "process", "taskAffinity", "targetPackage",
+}
 
 
 def valid_package(value: str) -> bool:
@@ -44,7 +45,6 @@ def main() -> int:
     parser.add_argument("decoded_dir", type=Path)
     parser.add_argument("--new-package", required=True)
     args = parser.parse_args()
-
     if not valid_package(args.new_package):
         parser.error(f"invalid Android package name: {args.new_package}")
 
@@ -57,12 +57,13 @@ def main() -> int:
     root = tree.getroot()
     old_package = root.get("package")
     if not old_package:
-        raise SystemExit("Manifest has no package attribute; refusing to guess the old ID.")
+        raise SystemExit("Manifest has no package attribute; refusing to guess old ID.")
     if old_package == args.new_package:
         print(f"Application ID already set to {args.new_package}")
         return 0
 
-    # Preserve the actual code class names before changing the manifest namespace.
+    # Expand relative component class names before changing manifest package.
+    # This keeps MainActivity/Application/Services bound to their real DEX names.
     for element in root.iter():
         tag = element.tag.rsplit("}", 1)[-1]
         if tag in COMPONENT_TAGS:
@@ -72,41 +73,24 @@ def main() -> int:
                 if value:
                     element.set(key, expand_component_name(value, old_package))
 
-    # Update package-scoped permission names, provider authorities, targetPackage,
-    # task affinity, and any other manifest value containing the previous app ID.
+    # Change only app-owned manifest identity metadata. Do not rewrite arbitrary
+    # Smali, XML resource strings, or class-name strings: this app uses reflection
+    # for NativeGuardBridge and stack-trace matching for ExportCodecCompatHelper.
     for element in root.iter():
         for key, value in list(element.attrib.items()):
-            if key == "package" and element is root:
-                continue
-            tag = element.tag.rsplit("}", 1)[-1]
             attr = key.rsplit("}", 1)[-1]
+            tag = element.tag.rsplit("}", 1)[-1]
             if tag in COMPONENT_TAGS and attr in CLASS_ATTRIBUTES:
                 continue
-            if old_package in value:
+            if attr in PACKAGE_MANIFEST_ATTRIBUTES and old_package in value:
                 element.set(key, value.replace(old_package, args.new_package))
 
     root.set("package", args.new_package)
     ET.register_namespace("android", ANDROID_NS)
     tree.write(manifest, encoding="utf-8", xml_declaration=True)
 
-    # Update app-ID string constants/config values, but never rename smali class
-    # descriptors or directories: those remain the original compiled namespace.
-    changed_files = 0
-    suffixes = {".smali", ".xml", ".json", ".txt", ".properties", ".xml"}
-    for path in root_dir.rglob("*"):
-        if not path.is_file() or path == manifest or path.suffix.lower() not in suffixes:
-            continue
-        try:
-            original = path.read_text(encoding="utf-8")
-        except (UnicodeDecodeError, OSError):
-            continue
-        updated = original.replace(old_package, args.new_package)
-        if updated != original:
-            path.write_text(updated, encoding="utf-8")
-            changed_files += 1
-
-    print(f"Changed application ID: {old_package} -> {args.new_package}")
-    print(f"Updated {changed_files} text/resource files; compiled class namespace preserved.")
+    print(f"Changed manifest application ID: {old_package} -> {args.new_package}")
+    print("Preserved all Smali and resource XML strings/class references unchanged.")
     return 0
 
 
