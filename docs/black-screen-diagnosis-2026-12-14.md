@@ -41,3 +41,13 @@ This catches assembler/rebuild corruption before an APK is offered for installat
 - Fresh build run: `49396865481` (pending at time this note was written).
 
 No Android device/emulator runtime verification has yet occurred. If a newly built APK still fails after the rebuilt-bytecode checks pass, capture the app's launch exception with Android logcat so we can distinguish any additional issue, including native signer/package identity checks.
+
+
+## Corrected build completed
+
+The corrected patch was built successfully in run `49396865481` (commit `353b65844170d48705be7de91cd4c80d4d6acdf0`). The updated dynamic DEX test passed immediately after insertion and again against the Apktool-rebuilt APK. It confirmed the constructor/factory/renderer invokes have 3/3/5 arguments and the expected register lists. APK v2/v3 signature verification passed, and the artifact was uploaded.
+
+Corrected APK SHA-256:
+`f0728385f005bdd28b32ee2c497f926c7e51252568cf23c119a097c8c060fe17`
+
+The old run `49391786192` APK remains superseded. The corrected build has not yet been tested on-device.
