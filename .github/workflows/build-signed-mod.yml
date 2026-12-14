@@ -1,0 +1,152 @@
+name: Build signed KeyflawX mod APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      apk_url:
+        description: "Direct HTTPS download URL for the base APK"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-signed-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out modification workspace
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android build tools
+        uses: android-actions/setup-android@v3
+
+      - name: Install zipalign and apksigner
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "build-tools;35.0.0" >/dev/null
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+
+      - name: Download and validate base APK
+        env:
+          APK_URL: ${{ inputs.apk_url }}
+        run: |
+          set -euo pipefail
+          case "$APK_URL" in
+            https://*) ;;
+            *) echo "::error::apk_url must be a direct HTTPS URL"; exit 1 ;;
+          esac
+          mkdir -p input work dist
+          curl --fail --location --silent --show-error --retry 3 "$APK_URL" -o input/base.apk
+          test -s input/base.apk
+          unzip -tq input/base.apk
+          sha256sum input/base.apk | tee dist/base-apk-sha256.txt
+          keytool -printcert -jarfile input/base.apk > dist/base-apk-signer.txt 2>&1 || true
+
+      - name: Download current Apktool
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import urllib.request
+
+          request = urllib.request.Request(
+              "https://api.github.com/repos/iBotPeaches/Apktool/releases/latest",
+              headers={"Accept": "application/vnd.github+json", "User-Agent": "eureka-apk-workflow"},
+          )
+          with urllib.request.urlopen(request) as response:
+              release = json.load(response)
+          assets = [
+              asset for asset in release.get("assets", [])
+              if asset["name"].lower().startswith("apktool")
+              and asset["name"].lower().endswith(".jar")
+              and not any(x in asset["name"].lower() for x in ("sources", "javadoc", ".asc"))
+          ]
+          if not assets:
+              raise SystemExit("No Apktool JAR found in the latest release.")
+          assets.sort(key=lambda asset: (len(asset["name"]), asset["name"]))
+          with open("apktool-url.txt", "w") as output:
+              output.write(assets[0]["browser_download_url"])
+          PY
+          curl --fail --location --silent --show-error "$(cat apktool-url.txt)" -o "$RUNNER_TEMP/apktool.jar"
+
+      - name: Decode and apply repository patches
+        run: |
+          set -euo pipefail
+          java -Xmx6G -jar "$RUNNER_TEMP/apktool.jar" d -f input/base.apk -o work/decoded
+          if [ -d patches/apktool-overlay ]; then
+            cp -a patches/apktool-overlay/. work/decoded/
+          fi
+
+      - name: Increment Android version code
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          path = Path("work/decoded/apktool.yml")
+          text = path.read_text(encoding="utf-8")
+          pattern = re.compile(r"(?m)^(\s+versionCode:\s*)(['\"]?)(\d+)\2\s*$")
+          match = pattern.search(text)
+          if not match:
+              raise SystemExit("Could not locate versionCode in apktool.yml; refusing to build an unchanged version code.")
+          old = int(match.group(3))
+          text = text[:match.start(3)] + str(old + 1) + text[match.end(3):]
+          path.write_text(text, encoding="utf-8")
+          Path("dist/version-code.txt").write_text(f"{old} -> {old + 1}\n", encoding="utf-8")
+          PY
+
+      - name: Rebuild APK
+        run: |
+          set -euo pipefail
+          java -Xmx6G -jar "$RUNNER_TEMP/apktool.jar" b work/decoded -o work/rebuilt-unaligned.apk
+          zipalign -f -p 4 work/rebuilt-unaligned.apk work/rebuilt-aligned.apk
+
+      - name: Sign and verify APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Signing secrets are missing. Configure KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD in repository Actions secrets."
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/mod-signing.jks"
+          test -s "$RUNNER_TEMP/mod-signing.jks"
+          apksigner sign \
+            --ks "$RUNNER_TEMP/mod-signing.jks" \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:KEYSTORE_PASSWORD \
+            --key-pass env:KEY_PASSWORD \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out dist/KeyflawX-mod-signed.apk \
+            work/rebuilt-aligned.apk
+          zipalign -c -v 4 dist/KeyflawX-mod-signed.apk
+          apksigner verify --verbose --print-certs dist/KeyflawX-mod-signed.apk | tee dist/signature-verification.txt
+          sha256sum dist/KeyflawX-mod-signed.apk | tee dist/mod-apk-sha256.txt
+
+      - name: Upload signed APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: keyflawx-mod-signed
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
