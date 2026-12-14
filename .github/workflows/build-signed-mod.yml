@@ -54,22 +54,6 @@ jobs:
           test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
           echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
 
-      - name: Check signing secrets before starting the build
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
-            if [ -z "${!name}" ]; then
-              echo "::error::Missing Actions secret: $name. Add all four signing secrets before building."
-              exit 1
-            fi
-          done
-          echo "Signing secrets are present."
-
       - name: Find original APK in repository Releases
         id: base_apk
         env:
@@ -215,25 +199,72 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
-            echo "::error::Signing secrets are missing. Configure KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD in repository Actions secrets."
+
+          present=0
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -n "${!name}" ]; then present=$((present + 1)); fi
+          done
+
+          if [ "$present" -eq 4 ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/eureka-signing.jks"
+            KS_PATH="$RUNNER_TEMP/eureka-signing.jks"
+            KS_PASS="$KEYSTORE_PASSWORD"
+            KEY_PASS="$KEY_PASSWORD"
+            ALIAS="$KEY_ALIAS"
+            SIGNING_MODE="persistent"
+            echo "Using configured persistent signing key."
+          elif [ "$present" -eq 0 ]; then
+            # Temporary key allows the user to install and test this build now.
+            # It is intentionally not exported; later builds will need a persistent key
+            # to update this installation without uninstalling.
+            KS_PATH="$RUNNER_TEMP/eureka-test-signing.jks"
+            KS_PASS="$(openssl rand -hex 24)"
+            KEY_PASS="$KS_PASS"
+            ALIAS="eureka-test"
+            keytool -genkeypair -noprompt -v \
+              -keystore "$KS_PATH" \
+              -storetype JKS \
+              -storepass "$KS_PASS" \
+              -keypass "$KEY_PASS" \
+              -alias "$ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Eureka Temporary Test, OU=APK Test, O=Eureka, L=NA, ST=NA, C=IN"
+            SIGNING_MODE="temporary-test"
+            echo "No persistent key configured; generating a one-run test key."
+          else
+            echo "::error::Signing secrets are partially configured. Set all four secrets or remove all four to use a temporary test key."
             exit 1
           fi
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/mod-signing.jks"
-          test -s "$RUNNER_TEMP/mod-signing.jks"
+
+          test -s "$KS_PATH"
           apksigner sign \
-            --ks "$RUNNER_TEMP/mod-signing.jks" \
-            --ks-key-alias "$KEY_ALIAS" \
-            --ks-pass env:KEYSTORE_PASSWORD \
-            --key-pass env:KEY_PASSWORD \
+            --ks "$KS_PATH" \
+            --ks-key-alias "$ALIAS" \
+            --ks-pass "pass:$KS_PASS" \
+            --key-pass "pass:$KEY_PASS" \
             --v1-signing-enabled true \
             --v2-signing-enabled true \
             --v3-signing-enabled true \
             --out dist/KeyflawX-mod-signed.apk \
             work/rebuilt-aligned.apk
+
           zipalign -c -v 4 dist/KeyflawX-mod-signed.apk
           apksigner verify --verbose --print-certs dist/KeyflawX-mod-signed.apk | tee dist/signature-verification.txt
           sha256sum dist/KeyflawX-mod-signed.apk | tee dist/mod-apk-sha256.txt
+          echo "$SIGNING_MODE" > dist/signing-mode.txt
+          if [ "$SIGNING_MODE" = "temporary-test" ]; then
+            cat > dist/INSTALL-NOTE.txt <<'EOF'
+          This APK is signed with a temporary one-run test key.
+          It is suitable for installing and testing the current UI change.
+          The temporary private key is not retained by the workflow.
+          A later build will have a different signature, so uninstall this test
+          build before installing another temporary-key build.
+          Configure one persistent keystore in GitHub Actions secrets before
+          keeping this installation or updating it in place.
+          EOF
+          else
+            echo "Signed with the persistent repository Actions keystore." > dist/INSTALL-NOTE.txt
+          fi
 
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
