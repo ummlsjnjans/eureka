@@ -86,7 +86,7 @@ def patch(dex_bytes):
  if LABEL_ID>=string_count:raise ValueError("Label string id out of range")
  string_off=struct.unpack_from("<I",dex.b,string_ids_off+LABEL_ID*4)[0]
  old_len,_=uleb(dex.b,string_off)
- replacement=enc_uleb(5)+b"Tools\\x00"
+ replacement=enc_uleb(5)+b"Tools\x00"
  if len(replacement)>len(enc_uleb(old_len))+old_len+1:raise ValueError("Tools doesn't fit existing string_data slot")
  dex.b[string_off:string_off+len(replacement)]=replacement
  if len(BLOCK)!=22:raise AssertionError("Tools block size changed")
@@ -104,7 +104,7 @@ def patch(dex_bytes):
   i+=max(1,ln)
  code=bytearray(struct.pack("<HHHHII",regs,ins,outs,tries,0,len(new_units)))
  code+=struct.pack("<"+"H"*len(new_units),*new_units)
- code+=b"\\x00"*((-len(code))%4)
+ code+=b"\x00"*((-len(code))%4)
  if len(code)!=0x304:raise AssertionError("Expanded code_item must be 0x304 bytes")
  b=dex.b;mapoff=struct.unpack_from("<I",b,0x34)[0]
  mapn=struct.unpack_from("<I",b,mapoff)[0]
