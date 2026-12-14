@@ -36,7 +36,7 @@ It deliberately retains:
 
 The patch modifies only the required methods in `classes3.dex`; it does not delete auth classes that other bytecode may reference. The DEX checksum and signature are recalculated. `tools/test_account_verification_patch.py` checks ZIP integrity, DEX header checksums, patched method instructions, and the retained restrictions.
 
-**Test status:** the bytecode patch was executed against the uploaded 1.7.1 APK in the local working environment and the static smoke test passed. This is not yet an Android runtime/device test, and the final signed rebuilt APK has not yet been produced.
+**First test build status:** a signed test APK was successfully built in GitHub Actions run [`49391786192`](https://github.com/ummlsjnjans/eureka/actions/runs/49391786192). Both DEX checks passed (`PATCH TEST PASSED` and `TOOLS PATCH TEST PASSED`), Apktool rebuild succeeded, and APK signature verification succeeded. The output is available in the `keyflawx-mod-signed` workflow artifact. This run used a temporary one-run signing key because no persistent keystore is configured; see [build report](docs/build-report-2026-12-14-tools-test.md). It has not been installed/tested on a physical Android device yet.
 
 ## Base APK storage and automatic builds
 
