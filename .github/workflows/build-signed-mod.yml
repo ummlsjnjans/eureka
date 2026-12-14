@@ -61,6 +61,12 @@ jobs:
           python3 tools/patch_account_verification.py input/base.apk input/base-no-account-auth.apk
           python3 tools/test_account_verification_patch.py input/base-no-account-auth.apk
 
+      - name: Add Tools item to bottom editor toolbar
+        run: |
+          set -euo pipefail
+          python3 tools/patch_bottom_tools_toolbar.py input/base-no-account-auth.apk input/base-with-tools.apk
+          python3 tools/test_bottom_tools_toolbar.py input/base-with-tools.apk
+
       - name: Download current Apktool
         run: |
           set -euo pipefail
@@ -91,7 +97,7 @@ jobs:
       - name: Decode, apply overlays, and rename application ID
         run: |
           set -euo pipefail
-          java -Xmx6G -jar "$RUNNER_TEMP/apktool.jar" d -f input/base-no-account-auth.apk -o work/decoded
+          java -Xmx6G -jar "$RUNNER_TEMP/apktool.jar" d -f input/base-with-tools.apk -o work/decoded
           if [ -d patches/apktool-overlay ]; then
             cp -a patches/apktool-overlay/. work/decoded/
           fi
