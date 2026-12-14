@@ -59,6 +59,12 @@ Put only modified decoded files in `patches/apktool-overlay/`. See [patch instru
 
 The APK contains a public signing certificate, not its private key. Because this mod changes the application ID to `com.eureka.bru`, it is a separate Android app from the original `com.alluka.keyflawx`; it can be installed alongside the original. App data is not automatically migrated. Use one persistent new keystore and reuse it for every later update to the `com.eureka.bru` package.
 
+### Previous workflow failure and correction
+
+Run `49386991279` failed before downloading or patching the APK. Its job log shows `android-actions/setup-android@v3` attempted to install the retired SDK package `tools` and failed with `Warning: Failed to find package 'tools'`. The build workflow now uses the preinstalled Android SDK on GitHub-hosted Ubuntu and installs only `platform-tools` and `build-tools;35.0.0`. No DEX patch or APK rebuild was executed in that failed run.
+
+The corrected workflow is committed, but a new workflow-dispatch run has not yet been started. Run **Actions → Build signed KeyflawX mod APK → Run workflow** again and provide the same direct HTTPS APK URL.
+
 The **Build signed KeyflawX mod APK** workflow refuses to emit an unsigned APK. Configure these repository Actions secrets before running it:
 
 - `KEYSTORE_BASE64`
