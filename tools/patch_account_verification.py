@@ -93,13 +93,17 @@ def patch_dex(dex_bytes: bytes) -> bytes:
         i for i, m in enumerate(dex.methods)
         if m == ("Ljava/util/List;", "contains", "Z", ["Ljava/lang/Object;"])
     )
+    restricted_features_field = next(
+        i for i, f in enumerate(dex.fields)
+        if f == (ACCOUNT_POLICY, "Ljava/util/List;", "restrictedFeatures")
+    )
     is_feature_allowed_units = [
         0x106e, banned_method, 0x0002,
         0x000a,
         0x0038, 0x0004,
         0x0012,
         0x000f,
-        0x2054, 740,
+        0x2054, restricted_features_field,
         0x2072, list_contains, 0x0030,
         0x000a,
         0x00df, 0x0100,
