@@ -10,11 +10,33 @@ This repository modifies the supplied **KeyflawX 1.7.1** APK incrementally. It d
 - Three DEX files; native libraries for `arm64-v8a` and `armeabi-v7a`.
 - Existing APK certificate SHA-256: `9C:9B:98:B0:70:76:F8:F4:83:04:33:EA:7D:A5:58:46:E2:6A:00:F9:94:B0:FE:9F:F8:89:FE:45:11:28:EC:BE`.
 
-## Current requested package ID change
+## Current changes
 
-The signed-build workflow now changes the Android application ID to **`com.eureka.bru`** using `tools/rename_package.py`. It preserves the original compiled Java/Kotlin class namespace (for example, `com.alluka.keyflawx`) so component classes continue resolving. It also updates package-scoped manifest authorities/permissions and app-ID string literals. This is an application ID rename, not a full class/package refactor.
+### New application ID
 
-The app must still be runtime-tested after the package change. Any package self-checks, Firebase registration, app links, or backend allowlists may also need corresponding configuration.
+The signed-build workflow changes the Android application ID to **`com.eureka.bru`** using `tools/rename_package.py`. It preserves the original compiled Java/Kotlin class namespace (for example, `com.alluka.keyflawx`) so component class names continue resolving. Package-scoped manifest authorities/permissions and app-ID string literals are also updated.
+
+This is an application-ID change, not a full class/package refactor. Runtime testing is still required; package self-checks, Firebase registration, app links, and backend allowlists can require separate configuration.
+
+### Telegram/account verification removal patch
+
+The first account patch is implemented in `tools/patch_account_verification.py` and is run automatically by the signed-build workflow before Apktool decodes the APK.
+
+The patch disables:
+- Telegram verification overlay and its account/linking dialogs
+- Account-sheet entry point
+- Account lifecycle verification and remote policy refresh
+- Telegram code generation, account linking/unlinking, and sign-out/reset actions
+- Account-verification checks that block normal editor features when no account policy exists
+
+It deliberately retains:
+- Banned/suspended account policy handling (using any locally cached policy)
+- The `restrictedFeatures` checks used for feature restrictions, including premium-feature gating
+- All editing, animation, import/export classes and native libraries
+
+The patch modifies only the required methods in `classes3.dex`; it does not delete auth classes that other bytecode may reference. The DEX checksum and signature are recalculated. `tools/test_account_verification_patch.py` checks ZIP integrity, DEX header checksums, patched method instructions, and the retained restrictions.
+
+**Test status:** the bytecode patch was executed against the uploaded 1.7.1 APK in the local working environment and the static smoke test passed. This is not yet an Android runtime/device test, and the final signed rebuilt APK has not yet been produced.
 
 ## Decompile the exact APK
 
@@ -25,23 +47,9 @@ Workflow: [Decompile uploaded APK](.github/workflows/decompile-apk.yml)
 The artifact contains:
 - JADX output: readable Java-like source and class references
 - Apktool output: decoded manifest/resources and Smali for all DEX files
-- input APK hash, entry listing, and certificate details
+- Input APK hash, entry listing, and certificate details
 
 The original APK is not committed to this repository.
-
-## Telegram verification investigation
-
-A first-pass DEX string scan located the Telegram/account verification implementation in `classes3.dex`. Relevant symbols include:
-
-- `com.alluka.keyflawx.auth.TelegramGateOverlay`
-- `com.alluka.keyflawx.auth.AccountPolicyManager`
-- `com.alluka.keyflawx.auth.AccountPolicy`
-- `com.alluka.keyflawx.auth.SecureAuthStore`
-- `com.alluka.keyflawx.auth.FirebaseAuthRestClient`
-
-The DEX also contains calls/strings for `/v1/getAccountPolicy`, `/v1/createTelegramLinkCode`, `/v1/createTelegramRefreshCode`, and `/v1/unlinkTelegram`, plus the verification service host `keyflawx-bot.kagedrop.workers.dev`.
-
-This is compiled bytecode, not an encrypted asset. Some other application classes may be obfuscated. The exact control flow must be read in JADX/Smali before any auth change. Treat the Telegram gate and the account-policy checks as access-control logic: do not remove or stub them unless you own the app/service or have explicit authorization from its owner. A Telegram channel promotion is separate and can be removed without changing account verification.
 
 ## Incremental patching
 
@@ -51,7 +59,7 @@ Put only modified decoded files in `patches/apktool-overlay/`. See [patch instru
 
 The APK contains a public signing certificate, not its private key. To update an installed copy in place, the matching original keystore is required. Otherwise, use one persistent new keystore, uninstall the old-signed app once, and reuse the new key for every later update.
 
-The **Build signed KeyflawX mod APK** workflow refuses to emit an unsigned APK. Configure these repository Actions secrets first:
+The **Build signed KeyflawX mod APK** workflow refuses to emit an unsigned APK. Configure these repository Actions secrets before running it:
 
 - `KEYSTORE_BASE64`
 - `KEYSTORE_PASSWORD`
