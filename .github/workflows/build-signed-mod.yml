@@ -54,6 +54,22 @@ jobs:
           test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
           echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
 
+      - name: Check signing secrets before starting the build
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing Actions secret: $name. Add all four signing secrets before building."
+              exit 1
+            fi
+          done
+          echo "Signing secrets are present."
+
       - name: Find original APK in repository Releases
         id: base_apk
         env:
