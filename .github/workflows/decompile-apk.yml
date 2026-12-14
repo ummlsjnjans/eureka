@@ -1,0 +1,113 @@
+name: Decompile uploaded APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      apk_url:
+        description: "Direct HTTPS download URL for the APK (for example, a GitHub Release asset)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: decompile-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  decompile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out modification workspace
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Download and validate APK
+        env:
+          APK_URL: ${{ inputs.apk_url }}
+        run: |
+          set -euo pipefail
+          case "$APK_URL" in
+            https://*) ;;
+            *) echo "::error::apk_url must be a direct HTTPS URL"; exit 1 ;;
+          esac
+          mkdir -p input output
+          curl --fail --location --silent --show-error --retry 3 "$APK_URL" -o input/base.apk
+          test -s input/base.apk
+          unzip -tq input/base.apk
+          sha256sum input/base.apk | tee output/apk-sha256.txt
+          unzip -l input/base.apk > output/apk-file-list.txt
+          keytool -printcert -jarfile input/base.apk > output/apk-signing-certificate.txt 2>&1 || true
+
+      - name: Download current Apktool and JADX releases
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import urllib.request
+
+          def latest_asset(repo, predicate):
+              request = urllib.request.Request(
+                  f"https://api.github.com/repos/{repo}/releases/latest",
+                  headers={"Accept": "application/vnd.github+json", "User-Agent": "eureka-apk-workflow"},
+              )
+              with urllib.request.urlopen(request) as response:
+                  release = json.load(response)
+              matches = [a for a in release.get("assets", []) if predicate(a["name"])]
+              if not matches:
+                  raise SystemExit(f"No matching release asset found for {repo}")
+              matches.sort(key=lambda a: (len(a["name"]), a["name"]))
+              return matches[0]["browser_download_url"]
+
+          apktool = latest_asset(
+              "iBotPeaches/Apktool",
+              lambda n: n.lower().startswith("apktool") and n.lower().endswith(".jar")
+                        and not any(x in n.lower() for x in ("sources", "javadoc", ".asc")),
+          )
+          jadx = latest_asset(
+              "skylot/jadx",
+              lambda n: n.lower().startswith("jadx-") and n.lower().endswith(".zip")
+                        and "with-jre" not in n.lower() and "sources" not in n.lower(),
+          )
+          with open("output/tool-urls.txt", "w") as f:
+              f.write(f"Apktool: {apktool}\nJADX: {jadx}\n")
+          print("Selected current Apktool and JADX release assets.")
+          with open("tool-urls.env", "w") as f:
+              f.write(f"APKTOOL_URL={apktool}\nJADX_URL={jadx}\n")
+          PY
+          source tool-urls.env
+          curl --fail --location --silent --show-error "$APKTOOL_URL" -o "$RUNNER_TEMP/apktool.jar"
+          curl --fail --location --silent --show-error "$JADX_URL" -o "$RUNNER_TEMP/jadx.zip"
+          mkdir -p "$RUNNER_TEMP/jadx"
+          unzip -q "$RUNNER_TEMP/jadx.zip" -d "$RUNNER_TEMP/jadx"
+          JADX_BIN="$(find "$RUNNER_TEMP/jadx" -type f -path '*/bin/jadx' -print -quit)"
+          test -n "$JADX_BIN"
+          chmod +x "$JADX_BIN"
+          echo "APKTOOL_JAR=$RUNNER_TEMP/apktool.jar" >> "$GITHUB_ENV"
+          echo "JADX_BIN=$JADX_BIN" >> "$GITHUB_ENV"
+
+      - name: Decode resources and smali with Apktool
+        run: |
+          set -euo pipefail
+          java -Xmx6G -jar "$APKTOOL_JAR" d -f input/base.apk -o output/apktool
+
+      - name: Decompile DEX to Java with JADX
+        run: |
+          set -euo pipefail
+          "$JADX_BIN" --show-bad-code --threads-count 2 -d output/jadx input/base.apk
+
+      - name: Upload decompiled sources
+        uses: actions/upload-artifact@v4
+        with:
+          name: keyflawx-1.7.1-decompiled
+          path: output/
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 14
