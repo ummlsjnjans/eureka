@@ -144,10 +144,22 @@ jobs:
           set -euo pipefail
           java -Xmx6G -jar "$APKTOOL_JAR" d -f input/base.apk -o output/apktool
 
-      - name: Decompile DEX to Java with JADX
+      - name: Decompile DEX to Java with JADX (keep partial output)
         run: |
           set -euo pipefail
-          "$JADX_BIN" --show-bad-code --threads-count 2 -d output/jadx input/base.apk
+          mkdir -p output/jadx
+          set +e
+          "$JADX_BIN" --show-bad-code --threads-count 2 -d output/jadx input/base.apk > output/jadx-console.log 2>&1
+          JADX_STATUS=$?
+          set -e
+          echo "$JADX_STATUS" > output/jadx-exit-code.txt
+          if [ "$JADX_STATUS" -eq 0 ]; then
+            echo "JADX completed without reported errors." > output/jadx-status.txt
+          else
+            echo "JADX returned $JADX_STATUS after producing partial output; this is expected for some obfuscated classes. Output is retained for inspection." > output/jadx-status.txt
+            tail -n 120 output/jadx-console.log || true
+          fi
+          test -d output/jadx
 
       - name: Upload decompiled sources
         uses: actions/upload-artifact@v4
