@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Static smoke test for the patched KeyflawX classes3.dex."""
+"""Static smoke test for the patched KeyflawX classes3.dex.
+
+All table references are resolved by their actual DEX symbols. Never duplicate
+hard-coded method/field indexes from another build or from a patcher revision.
+"""
 from __future__ import annotations
 import hashlib
 import struct
@@ -13,6 +17,20 @@ from dexlite import Dex
 def require(condition: bool, message: str) -> None:
     if not condition:
         raise SystemExit(f"PATCH TEST FAILED: {message}")
+
+
+def find_method_index(dex: Dex, signature: tuple) -> int:
+    try:
+        return dex.methods.index(signature)
+    except ValueError:
+        raise SystemExit(f"PATCH TEST FAILED: missing method symbol {signature}")
+
+
+def find_field_index(dex: Dex, signature: tuple) -> int:
+    try:
+        return dex.fields.index(signature)
+    except ValueError:
+        raise SystemExit(f"PATCH TEST FAILED: missing field symbol {signature}")
 
 
 def method_units(dex: Dex, cls: str, name: str, ret: str, args: list[str]) -> list[int]:
@@ -49,19 +67,54 @@ def main() -> None:
     policy = "Lcom/alluka/keyflawx/auth/AccountPolicy;"
     manager = "Lcom/alluka/keyflawx/auth/AccountPolicyManager;"
     overlay = "Lcom/alluka/keyflawx/auth/TelegramGateOverlay;"
+    gate_state = "Lcom/alluka/keyflawx/auth/AccountPolicy$GateState;"
 
-    gate = method_units(d, policy, "getGateState", "Lcom/alluka/keyflawx/auth/AccountPolicy$GateState;", [])
-    require(gate[:3] == [0x106e, 983, 0x0001], "gate-state ban check not retained")
-    require(0x02db in gate and 0x02da in gate, "gate-state VERIFIED/RESTRICTED_LOCK returns missing")
+    banned = find_method_index(d, (policy, "isBannedOrSuspended", "Z", []))
+    list_contains = find_method_index(d, ("Ljava/util/List;", "contains", "Z", ["Ljava/lang/Object;"]))
+    restricted = find_field_index(d, (policy, "Ljava/util/List;", "restrictedFeatures"))
+    locked = find_field_index(d, (gate_state, gate_state, "RESTRICTED_LOCK"))
+    verified = find_field_index(d, (gate_state, gate_state, "VERIFIED"))
+
+    gate = method_units(d, policy, "getGateState", gate_state, [])
+    require(gate[:12] == [
+        0x106e, banned, 0x0001,
+        0x000a,
+        0x0038, 0x0005,
+        0x0062, locked,
+        0x0011,
+        0x0062, verified,
+        0x0011,
+    ], "gate-state ban check / verified fallback malformed")
 
     feature = method_units(d, policy, "isFeatureAllowed", "Z", ["Ljava/lang/String;"])
-    require(feature[:8] == [0x206e, 983, 0x0002, 0x000a, 0x0038, 0x0004, 0x0012, 0x000f], "policy ban/restriction logic malformed")
-    require(feature[8:17] == [0x2054, 740, 0x2072, 2144, 0x0030, 0x000a, 0x00df, 0x0100, 0x000f], "restrictedFeatures check malformed")
+    require(feature[:17] == [
+        0x106e, banned, 0x0002,
+        0x000a,
+        0x0038, 0x0004,
+        0x0012,
+        0x000f,
+        0x2054, restricted,
+        0x2072, list_contains, 0x0030,
+        0x000a,
+        0x00df, 0x0100,
+        0x000f,
+    ], "policy ban/restrictedFeatures logic malformed")
 
+    instance_field = find_field_index(d, (manager, manager, "instance"))
+    current_policy = find_field_index(d, (manager, policy, "currentPolicy"))
+    policy_check = find_method_index(d, (policy, "isFeatureAllowed", "Z", ["Ljava/lang/String;"]))
     manager_gate = method_units(d, manager, "isFeatureAllowed", "Z", ["Ljava/lang/String;"])
-    require(manager_gate[:15] == [0x0062, 799, 0x0038, 0x000b, 0x0054, 797, 0x0038, 0x0007,
-                                  0x206e, 984, 0x0010, 0x010a, 0x010f, 0x1012, 0x010f],
-            "manager feature fallback malformed")
+    require(manager_gate[:15] == [
+        0x0062, instance_field,
+        0x0038, 0x000b,
+        0x0054, current_policy,
+        0x0038, 0x0007,
+        0x206e, policy_check, 0x0010,
+        0x010a,
+        0x010f,
+        0x1012,
+        0x010f,
+    ], "manager feature fallback malformed")
 
     void_methods = [
         (manager, "onActivityCreate", ["Landroid/app/Activity;"]),
