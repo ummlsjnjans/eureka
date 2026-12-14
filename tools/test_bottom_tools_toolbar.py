@@ -23,7 +23,7 @@ ICON_CLASS = "LGn777sNFu;"
 ICON_CTOR = (ICON_CLASS, "<init>", "V", ["I", "LclnTCv2M;"])
 FACTORY = ("LahYTF0COw;", "ABtCvv", "LI5TUgJER;", ["I", "LEevsR;", "LA9wpCYS;"])
 RENDERER = ("LsmRyB1C;", "ul9uLJUM", "V", ["I", "LI5TUgJER;", "LA9wpCYS;", "LOeH2scV0n;", "Ljava/lang/String;"])
-CALLBACK_FIELD = ("LGhGzNFfD;", "LOeH2scV0n;", "VqSO4Lt")
+CALLBACK_FIELD = ("LGhGzNFfD;", "LGhGzNFfD;", "VqSO4Lt")
 
 
 def require(ok: bool, message: str) -> None:
