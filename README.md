@@ -57,7 +57,7 @@ Put only modified decoded files in `patches/apktool-overlay/`. See [patch instru
 
 ## Signing
 
-The APK contains a public signing certificate, not its private key. To update an installed copy in place, the matching original keystore is required. Otherwise, use one persistent new keystore, uninstall the old-signed app once, and reuse the new key for every later update.
+The APK contains a public signing certificate, not its private key. Because this mod changes the application ID to `com.eureka.bru`, it is a separate Android app from the original `com.alluka.keyflawx`; it can be installed alongside the original. App data is not automatically migrated. Use one persistent new keystore and reuse it for every later update to the `com.eureka.bru` package.
 
 The **Build signed KeyflawX mod APK** workflow refuses to emit an unsigned APK. Configure these repository Actions secrets before running it:
 
