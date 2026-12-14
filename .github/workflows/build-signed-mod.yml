@@ -82,13 +82,14 @@ jobs:
           PY
           curl --fail --location --silent --show-error "$(cat apktool-url.txt)" -o "$RUNNER_TEMP/apktool.jar"
 
-      - name: Decode and apply repository patches
+      - name: Decode, apply overlays, and rename application ID
         run: |
           set -euo pipefail
           java -Xmx6G -jar "$RUNNER_TEMP/apktool.jar" d -f input/base.apk -o work/decoded
           if [ -d patches/apktool-overlay ]; then
             cp -a patches/apktool-overlay/. work/decoded/
           fi
+          python3 tools/rename_package.py work/decoded --new-package com.eureka.bru
 
       - name: Increment Android version code
         run: |
