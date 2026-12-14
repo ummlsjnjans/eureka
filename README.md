@@ -53,7 +53,11 @@ After this one-time storage step:
 - Publishing a Release also starts a build.
 - You can manually start **Build signed KeyflawX mod APK** from Actions without any inputs.
 
-The latest automatic lookup run (`49389358391`) confirmed that the existing draft Release currently has no APK asset. It stopped at the asset lookup and did not run the DEX patches or APK rebuild.
+The latest checks found two separate one-time setup blockers:
+- Build run [`49389655147`](https://github.com/ummlsjnjans/eureka/actions/runs/49389655147) stopped at the signing preflight because `KEYSTORE_BASE64` is not configured (the other signing secrets must also be present).
+- Decompile run [`49389632983`](https://github.com/ummlsjnjans/eureka/actions/runs/49389632983) stopped because the existing draft Release has no APK asset.
+
+Neither run downloaded or patched the APK. After the base APK is attached to the Release and the four signing secrets are configured, the next push/dispatch will run the full patch/build pipeline.
 
 For a full decompilation, the [Decompile uploaded APK](.github/workflows/decompile-apk.yml) workflow uses the same automatic Release asset lookup. It has no URL input either.
 
