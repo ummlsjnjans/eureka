@@ -11,26 +11,36 @@ This repository is an incremental modification workspace for the supplied **Keyf
 - Contains three DEX files and native libraries for `arm64-v8a` and `armeabi-v7a`.
 - The current APK has a signer certificate with SHA-256 fingerprint `9C:9B:98:B0:70:76:F8:F4:83:04:33:EA:7D:A5:58:46:E2:6A:00:F9:94:B0:FE:9F:F8:89:FE:45:11:28:EC:BE`.
 
-## Decompile the exact APK in GitHub Actions
+## Step 1 — Decompile the exact APK
 
-The APK is larger than GitHub's normal 100 MB per-file repository limit, so do not commit it as a regular file. Upload it as a GitHub Release asset (or provide another direct HTTPS download URL), then run:
+The APK is about 123 MB, larger than GitHub's normal 100 MB per-file repository limit, so do not commit it as a regular repository file. Upload it as a GitHub Release asset (Releases → Draft a new release → attach the APK), or provide another direct HTTPS download URL.
 
-**Actions → Decompile uploaded APK → Run workflow**
+Then open **Actions → Decompile uploaded APK → Run workflow** and paste the asset's direct download URL into `apk_url`.
 
-Set `apk_url` to the direct download URL for that APK asset. The workflow produces an artifact containing:
-
+The workflow produces a downloadable artifact containing:
 - Apktool output (manifest, resources, and smali for all DEX files)
 - JADX Java/decompiler output
-- APK SHA-256 and signing-certificate details
+- APK SHA-256, file listing, and signing-certificate details
 
 The original APK itself is not copied into the decompilation artifact.
 
-## Modification approach
+## Step 2 — Keep modifications incremental
 
-Changes should be kept as small overlays/patches under `patches/`; do not recreate the whole application. First inspect the relevant export/share code, then patch only the required smali/resources/manifest entries and test the rebuilt APK.
+Place only the files being changed under `patches/apktool-overlay/`. The build workflow decodes the original APK, overlays those files, rebuilds it, increments Android's version code, aligns it, and signs it. See [patch instructions](patches/README.md).
 
-## Signing
+## Signed builds
 
-The uploaded APK's certificate contains only the public certificate, not its private signing key. Re-signing with a different key will prevent installing the modified APK as an update over an installation signed by the original key. To preserve in-place updates, the matching original keystore and its passwords are required. Otherwise, use one new persistent keystore for all future mod builds; the first installation will require uninstalling the differently signed original app.
+The **Build signed KeyflawX mod APK** workflow refuses to publish an unsigned build. Before using it, add these four repository Actions secrets under **Settings → Secrets and variables → Actions**:
 
-Never commit a keystore or signing passwords to this repository. Signing secrets will be configured in GitHub Actions before the first modified build.
+- `KEYSTORE_BASE64` — base64-encoded JKS/keystore file
+- `KEYSTORE_PASSWORD` — keystore password
+- `KEY_ALIAS` — key alias inside the keystore
+- `KEY_PASSWORD` — private-key password
+
+Never commit a keystore or passwords to the repository.
+
+**Important signature limitation:** the APK's signer certificate is public information; its private key is not stored inside the APK. To install a modified APK over the existing app without uninstalling, the matching original keystore is required. If that key is unavailable, create one new persistent keystore for this mod, configure it as the four secrets above, uninstall the currently installed app once, and keep reusing that same key for every future mod update. A different key on each build would break updates.
+
+## TikTok integration
+
+The APK already contains generic Android sharing code and exports MP4 video, but the string scan did not find a TikTok-specific integration. We need to inspect the exact export/share implementation in JADX before changing it, so the patch targets the existing workflow rather than adding a duplicate export screen.
