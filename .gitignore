@@ -1,0 +1,15 @@
+# Local APK inputs, working directories and outputs
+input/
+output/
+work/
+dist/
+*.apk
+*.apks
+*.aab
+
+# Signing material must never enter Git
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
