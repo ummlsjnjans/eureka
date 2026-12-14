@@ -94,7 +94,7 @@ def patch_dex(dex_bytes: bytes) -> bytes:
         if m == ("Ljava/util/List;", "contains", "Z", ["Ljava/lang/Object;"])
     )
     is_feature_allowed_units = [
-        0x206e, banned_method, 0x0002,
+        0x106e, banned_method, 0x0002,
         0x000a,
         0x0038, 0x0004,
         0x0012,
