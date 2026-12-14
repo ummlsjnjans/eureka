@@ -1,12 +1,14 @@
 name: Decompile uploaded APK
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/decompile-apk.yml"
+      - "tools/**"
+  release:
+    types: [published]
   workflow_dispatch:
-    inputs:
-      apk_url:
-        description: "Direct HTTPS download URL for the APK (for example, a GitHub Release asset)"
-        required: true
-        type: string
 
 permissions:
   contents: read
@@ -29,20 +31,64 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Download and validate APK
+      - name: Find original APK in repository Releases
+        id: base_apk
         env:
-          APK_URL: ${{ inputs.apk_url }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          case "$APK_URL" in
-            https://*) ;;
-            *) echo "::error::apk_url must be a direct HTTPS URL"; exit 1 ;;
-          esac
+          python3 - <<'PY'
+          import json
+          import os
+          import urllib.request
+          repo = os.environ["GITHUB_REPOSITORY"]
+          wanted = "keyflawx-1.7.1-custom.apk"
+          request = urllib.request.Request(
+              f"https://api.github.com/repos/{repo}/releases?per_page=100",
+              headers={
+                  "Accept": "application/vnd.github+json",
+                  "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                  "X-GitHub-Api-Version": "2022-11-28",
+                  "User-Agent": "eureka-apk-decompiler",
+              },
+          )
+          with urllib.request.urlopen(request) as response:
+              releases = json.load(response)
+          matches = [
+              (release.get("created_at", ""), asset)
+              for release in releases
+              for asset in release.get("assets", [])
+              if asset.get("name") == wanted and asset.get("state") == "uploaded"
+          ]
+          if not matches:
+              raise SystemExit(
+                  f"Attach '{wanted}' once to a GitHub Release. "
+                  "The workflow then finds it automatically; no URL input is required."
+              )
+          matches.sort(key=lambda item: item[0], reverse=True)
+          asset = matches[0][1]
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"asset_api_url=https://api.github.com/repos/{repo}/releases/assets/{asset['id']}", file=output)
+          print(f"Found {asset['name']} ({asset['size']} bytes)")
+          PY
+
+      - name: Download and validate APK
+        env:
+          APK_ASSET_API_URL: ${{ steps.base_apk.outputs.asset_api_url }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
           mkdir -p input output
-          curl --fail --location --silent --show-error --retry 3 "$APK_URL" -o input/base.apk
+          curl --fail --location --silent --show-error --retry 3 -H "Accept: application/octet-stream" -H "Authorization: Bearer $GH_TOKEN" -H "X-GitHub-Api-Version: 2022-11-28" "$APK_ASSET_API_URL" -o input/base.apk
           test -s input/base.apk
           unzip -tq input/base.apk
-          sha256sum input/base.apk | tee output/apk-sha256.txt
+          ACTUAL_SHA="$(sha256sum input/base.apk | awk '{print $1}')"
+          EXPECTED_SHA="651ddd146896bc7b8e8113a10ac0bbb38dcb26eb5cfee7b093e8b1d162143bc9"
+          echo "$ACTUAL_SHA  input/base.apk" | tee output/apk-sha256.txt
+          if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
+            echo "::error::Release asset hash does not match the supplied KeyflawX 1.7.1 APK."
+            exit 1
+          fi
           unzip -l input/base.apk > output/apk-file-list.txt
           keytool -printcert -jarfile input/base.apk > output/apk-signing-certificate.txt 2>&1 || true
 
