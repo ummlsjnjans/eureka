@@ -55,7 +55,7 @@ After this one-time storage step:
 
 The latest automatic lookup run (`49389358391`) confirmed that the existing draft Release currently has no APK asset. It stopped at the asset lookup and did not run the DEX patches or APK rebuild.
 
-For a full decompilation, the separate [Decompile uploaded APK](.github/workflows/decompile-apk.yml) workflow still takes a direct download URL. That workflow is optional; the signed build does not depend on it.
+For a full decompilation, the [Decompile uploaded APK](.github/workflows/decompile-apk.yml) workflow uses the same automatic Release asset lookup. It has no URL input either.
 
 ## Incremental patching
 
