@@ -38,18 +38,24 @@ The patch modifies only the required methods in `classes3.dex`; it does not dele
 
 **Test status:** the bytecode patch was executed against the uploaded 1.7.1 APK in the local working environment and the static smoke test passed. This is not yet an Android runtime/device test, and the final signed rebuilt APK has not yet been produced.
 
-## Decompile the exact APK
+## Base APK storage and automatic builds
 
-The APK is approximately 123 MB, above GitHub's 100 MB normal repository-file limit. Attach it as a GitHub Release asset, then use **Actions → Decompile uploaded APK → Run workflow** with the direct HTTPS asset URL.
+The original APK is about 123 MB. GitHub's normal Git repository file limit is 100 MB, but GitHub Releases can store larger assets. The chat attachment is not automatically available to GitHub Actions, so the APK must be stored in the repository's Releases once.
 
-Workflow: [Decompile uploaded APK](.github/workflows/decompile-apk.yml)
+Attach the supplied file to the existing draft Release at [Eureka Releases](https://github.com/ummlsjnjans/eureka/releases) using this exact filename:
 
-The artifact contains:
-- JADX output: readable Java-like source and class references
-- Apktool output: decoded manifest/resources and Smali for all DEX files
-- Input APK hash, entry listing, and certificate details
+`keyflawx-1.7.1-custom.apk`
 
-The original APK is not committed to this repository.
+After this one-time storage step:
+- You do **not** type or paste an APK URL into Actions.
+- The build workflow finds the asset by filename through the GitHub Releases API.
+- A push to `main` that changes `.github/workflows/build-signed-mod.yml`, `tools/**`, or `patches/**` starts a build automatically.
+- Publishing a Release also starts a build.
+- You can manually start **Build signed KeyflawX mod APK** from Actions without any inputs.
+
+The latest automatic lookup run (`49389358391`) confirmed that the existing draft Release currently has no APK asset. It stopped at the asset lookup and did not run the DEX patches or APK rebuild.
+
+For a full decompilation, the separate [Decompile uploaded APK](.github/workflows/decompile-apk.yml) workflow still takes a direct download URL. That workflow is optional; the signed build does not depend on it.
 
 ## Incremental patching
 
