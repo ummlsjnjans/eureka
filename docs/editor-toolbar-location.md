@@ -1,53 +1,88 @@
-# Editor bottom add-layer toolbar — KeyflawX 1.7.1
+# Editor bottom add-layer toolbar — verified APK map
 
-This document records the verified reverse-engineering of the bottom strip in the supplied screenshot: **Media, 3D, Text, Solid, Adjustment, Null, Shape**.
+This file records only findings traced to bytecode in the supplied APK. The names below are R8-obfuscated identifiers; do not assume they match original Kotlin source names.
 
-Baseline APK:
-- `keyflawx-1.7.1-custom.apk`
-- Version 1.7.1 / version code 45
-- Original application ID: `com.alluka.keyflawx`
+## Baseline
+
+- APK: `keyflawx-1.7.1-custom.apk`
+- Package: `com.alluka.keyflawx`
+- Version: `1.7.1`, version code `45`
 - SHA-256: `651ddd146896bc7b8e8113a10ac0bbb38dcb26eb5cfee7b093e8b1d162143bc9`
-- DEX: `classes.dex`
-- UI framework: Jetpack Compose; this is not an XML/native Android menu.
+- Target DEX: `classes.dex`
+- UI framework evidence: the relevant method signatures accept `LA9wpCYS;` (the Compose composer type in this APK), and the code calls Compose composables. This toolbar is not an XML menu.
 
-## Confirmed symbols
+## Confirmed construction path
 
-### Shared Compose item component
+### Parent composable
 
-`LahYTF0COw.K9OlLG(String, LrMiNPd, LBR5hKZl9, long, Modifier, Composer, int)`
+`LvOY1MgJ.UgSSdblux(...)`
+- DEX method index: `49910`
+- Code offset: `0xac89b8`
+- Code-unit `0x0565`: creates a `LaAnFuSNNh` lambda.
+- Code-unit `0x057f`: invokes its constructor.
 
-This is the reusable composable that renders an individual add-layer/category item. It receives:
-- A display string
-- A `LrMiNPd` layer-type enum
-- UI/selection styling and composition state
+This is the parent composition point that creates the bottom add-layer content lambda.
 
-It also composes a `LmPO2Rf` lambda. That lambda invokes the same composable with captured display/type/state values as part of the Compose content tree.
+### Actual bottom-row content lambda
 
-### Layer type enum
+`LaAnFuSNNh.invoke(Object, Object)`
+- DEX method index: `23077`
+- Code offset: `0x7aef40`
+- Registers: 32; inputs: 3; code units: 356.
+- It creates the sequence of add-layer category controls. This is the actual content builder for the row, not merely a selection handler.
 
-`LrMiNPd` defines the app's existing layer types:
+The button sequence is visible directly in this method's instructions:
 
-`IMAGE`, `VIDEO`, `AUDIO`, `SHAPE`, `SOLID`, `TEXT`, `NULL`, `ADJUSTMENT`, `GROUP`, `CAMERA`, `LIGHT`, `VECTOR`, `MODEL3D`.
+| Button | Evidence inside `LaAnFuSNNh.invoke` | Renderer |
+|---|---|---|
+| Media | calls `LclnTCv2M.OfgwsMjT()` for its label; creates `LzImCFC` callback | `LsmRyB1C.ul9uLJUM` |
+| 3D | delegates to `LsmRyB1C.whjgU`; the dedicated 3D lambda is `LoVpAj6Kv4` | dedicated 3D composable |
+| Text | `LGn777sNFu` callback id `8`; label accessor `LclnTCv2M.xnr21Qm()` | `LsmRyB1C.ul9uLJUM` |
+| Solid | callback id `11`; label accessor `LclnTCv2M.veVFw0SX()` | `LsmRyB1C.ul9uLJUM` |
+| Adjustment | callback id `12`; label accessor `LclnTCv2M.ySbnrOhB()` | `LsmRyB1C.ul9uLJUM` |
+| Null | callback id `13`; label accessor `LclnTCv2M.HJSUd()` | `LsmRyB1C.ul9uLJUM` |
+| Shape | callback id `14`; label accessor `LclnTCv2M.QNnVU8()` | `LsmRyB1C.ul9uLJUM` |
+| Vector | callback id `15`; label accessor `LclnTCv2M.JxbFETX8()` | `LsmRyB1C.ul9uLJUM` |
+| Camera | creates `LdiyvuGxT`; label accessor `LclnTCv2M.aiTr9M()` | `LsmRyB1C.ul9uLJUM` |
 
-Media and 3D are UI groupings, not enum values. Do not add a fake layer enum called `TOOLS`; a Tools entry needs its own UI selection state/action and should not be treated as a project layer.
+The first seven entries match the user's visible screenshot. Vector and Camera are also present later in this same row builder; their visibility/placement depends on the row's runtime layout and should not be assumed from the cropped screenshot.
 
-### Main editor composition
+### Shared category item renderer
 
-`LG5BExk.whjgU(...)` is the large editor-screen Compose function. It calls `LG5BExk.AAWjF6fH(...)`, which resolves a selected layer-model value and delegates to `LahYTF0COw.K9OlLG(...)`.
+`LsmRyB1C.ul9uLJUM(int, LI5TUgJER, Composer, LOeH2scV0n, String)`
+- DEX method index: `48023`
+- Code offset: `0xa6a6f0`
+- It constructs `LRQY0Hm3UT` with the composable content, label, and state, then delegates to `LL2rF0s4.ezDzCv6`.
 
-### Selection/state handler
+This is the confirmed shared UI renderer for the ordinary category entries. The 3D entry has a separate composable path.
 
-`LG5BExk.v3ytl(...)` is a state/selection handler. It inspects a selected type and updates several state values; it is **not** the composable that builds the visible category row.
+### Category icon-content lambda
 
-Other related methods include:
-- `LG5BExk.ojng3(...)` — add-type eligibility checks
-- `LG5BExk.oJkJtN(...)` — updates type-selection state
-- `LG5BExk.SdXBdlhcv(LrMiNPd)` and `LG5BExk.TDDkpbJnh(LrMiNPd)` — type checks
+`LGn777sNFu.invoke(Object, Object)`
+- DEX method index: `5432`
+- Code offset: `0x53ebe8`
+- A packed-switch has 29 cases, keys `0` through `28`.
+- The category IDs listed above are passed into its constructor for several of the existing entries.
 
-## Current status of the Tools insertion point
+The icon IDs identify drawing branches in this lambda. The IDs do not by themselves prove what a new Tools icon should look like; no existing branch has been verified as a wrench/tools glyph.
 
-The item renderer and selection logic are identified. The exact parent builder/data source responsible for creating the seven visible category entries has **not yet been isolated**. The one call to `AAWjF6fH` from the main Compose body is not, by itself, proof that this is the row builder.
+## Other related verified symbols
 
-Do not patch the enum, rename Vector, or repurpose an existing layer category as Tools. That would either alter project-layer behavior or risk replacing an existing button. The next safe reverse-engineering step is to trace the parent composable that calls `LahYTF0COw.K9OlLG` and supplies the category items, then add a separate Tools item and its own selected state/panel callback.
+- `LrMiNPd` is the existing layer-type enum. Its values include `IMAGE`, `VIDEO`, `AUDIO`, `SHAPE`, `SOLID`, `TEXT`, `NULL`, `ADJUSTMENT`, `GROUP`, `CAMERA`, `LIGHT`, `VECTOR`, and `MODEL3D`.
+- `LG5BExk.v3ytl(...)` is a state/selection handler, not this row's builder.
+- `LahYTF0COw.K9OlLG(...)` renders a project-layer UI component; it is not the bottom add-layer category button renderer.
 
-The classes are R8-obfuscated. Always re-check these symbols against the exact APK version before applying code-unit offsets.
+## Tools-button implementation requirements
+
+A Tools option is a separate toolbar destination, not a new project layer. Do **not** add `TOOLS` to `LrMiNPd`, rename an existing enum value, or repurpose Shape/Vector/Camera.
+
+The remaining work before writing a safe DEX patch is to trace the click/selection state flow from `LL2rF0s4.ezDzCv6` and the row's `LOeH2scV0n` state objects, then add:
+1. A distinct Tools entry in `LaAnFuSNNh.invoke`.
+2. A genuine Tools glyph and label (the exact string `Tools` is not present in the DEX string pools or raw resource files in this APK).
+3. A separate UI selection state/callback which does not invoke an existing layer-add action.
+
+No bytecode patch for the Tools entry has been applied yet. This document is a reverse-engineering map, not a claim that the button is already in the APK.
+
+## Reproduction
+
+The APK's DEX files can be extracted with `unzip -p keyflawx-1.7.1-custom.apk classes.dex`. The bytecode call sites above were read from the extracted `classes.dex` using the local DEX inspection scripts. Offsets apply only to the baseline SHA-256 listed above; do not reuse them for another build.
