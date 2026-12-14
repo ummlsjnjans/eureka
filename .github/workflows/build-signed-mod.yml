@@ -55,6 +55,12 @@ jobs:
           sha256sum input/base.apk | tee dist/base-apk-sha256.txt
           keytool -printcert -jarfile input/base.apk > dist/base-apk-signer.txt 2>&1 || true
 
+      - name: Remove Telegram and account verification
+        run: |
+          set -euo pipefail
+          python3 tools/patch_account_verification.py input/base.apk input/base-no-account-auth.apk
+          python3 tools/test_account_verification_patch.py input/base-no-account-auth.apk
+
       - name: Download current Apktool
         run: |
           set -euo pipefail
@@ -85,7 +91,7 @@ jobs:
       - name: Decode, apply overlays, and rename application ID
         run: |
           set -euo pipefail
-          java -Xmx6G -jar "$RUNNER_TEMP/apktool.jar" d -f input/base.apk -o work/decoded
+          java -Xmx6G -jar "$RUNNER_TEMP/apktool.jar" d -f input/base-no-account-auth.apk -o work/decoded
           if [ -d patches/apktool-overlay ]; then
             cp -a patches/apktool-overlay/. work/decoded/
           fi
