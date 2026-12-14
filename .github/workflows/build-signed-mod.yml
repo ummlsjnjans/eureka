@@ -191,6 +191,11 @@ jobs:
           java -Xmx6G -jar "$RUNNER_TEMP/apktool.jar" b work/decoded -o work/rebuilt-unaligned.apk
           zipalign -f -p 4 work/rebuilt-unaligned.apk work/rebuilt-aligned.apk
 
+      - name: Verify Tools bytecode survived Apktool rebuild
+        run: |
+          set -euo pipefail
+          python3 tools/test_bottom_tools_toolbar.py work/rebuilt-unaligned.apk
+
       - name: Sign and verify APK
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
