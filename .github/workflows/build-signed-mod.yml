@@ -196,6 +196,11 @@ jobs:
           set -euo pipefail
           python3 tools/test_bottom_tools_toolbar.py work/rebuilt-unaligned.apk
 
+      - name: Verify package rename preserves original class references
+        run: |
+          set -euo pipefail
+          python3 tools/test_package_rename.py work/rebuilt-unaligned.apk work/decoded/AndroidManifest.xml
+
       - name: Sign and verify APK
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
