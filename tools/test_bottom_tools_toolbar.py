@@ -76,7 +76,7 @@ def verify_packed_string_data(data: bytes, dex_name: str) -> None:
     # ART verifies string_data_item records sequentially using the DEX map list,
     # not only by following the string_id offsets. A short in-place replacement
     # can leave stale bytes between items and make this sequential walk fail.
-    require(data[:4] == b"dex\n", f"{dex_name}: invalid DEX magic")
+    require(data[:3] == b"dex", f"{dex_name}: invalid DEX magic")
     string_count, string_ids_off = struct.unpack_from("<II", data, 0x38)
     map_off = struct.unpack_from("<I", data, 0x34)[0]
     map_count = struct.unpack_from("<I", data, map_off)[0]
@@ -135,6 +135,9 @@ def main() -> None:
         raw = zf.read("classes.dex")
 
     require(raw[:4] == b"dex\n", "classes.dex header is invalid")
+    for dex_name, dex_raw in dex_blobs:
+        verify_packed_string_data(dex_raw, dex_name)
+
     require(struct.unpack_from("<I", raw, 0x20)[0] == len(raw), "DEX file_size header mismatch")
     require(raw[12:32] == hashlib.sha1(raw[32:]).digest(), "DEX SHA-1 signature mismatch")
     require(struct.unpack_from("<I", raw, 8)[0] == (zlib.adler32(raw[12:]) & 0xFFFFFFFF), "DEX Adler-32 checksum mismatch")
