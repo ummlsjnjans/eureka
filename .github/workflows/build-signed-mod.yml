@@ -6,7 +6,6 @@ on:
     paths:
       - ".github/workflows/build-signed-mod.yml"
       - "tools/**"
-      - "patches/**"
   release:
     types: [published]
   workflow_dispatch:
@@ -21,7 +20,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 35
     steps:
       - name: Check out modification workspace
         uses: actions/checkout@v4
@@ -42,9 +41,8 @@ jobs:
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
           echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
-          echo "Using Android SDK at $SDK_ROOT"
 
-      - name: Install current Android build tools
+      - name: Install Android build tools
         run: |
           set -euo pipefail
           SDKMANAGER="$(command -v sdkmanager)"
@@ -54,7 +52,7 @@ jobs:
           test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
           echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
 
-      - name: Find original APK in repository Releases
+      - name: Find original KeyflawX 1.7.1 APK in Releases
         id: base_apk
         env:
           GH_TOKEN: ${{ github.token }}
@@ -67,36 +65,34 @@ jobs:
 
           repo = os.environ["GITHUB_REPOSITORY"]
           wanted = "keyflawx-1.7.1-custom.apk"
-          url = f"https://api.github.com/repos/{repo}/releases?per_page=100"
-          request = urllib.request.Request(url, headers={
-              "Accept": "application/vnd.github+json",
-              "Authorization": "Bearer " + os.environ["GH_TOKEN"],
-              "X-GitHub-Api-Version": "2022-11-28",
-              "User-Agent": "eureka-apk-builder",
-          })
+          request = urllib.request.Request(
+              f"https://api.github.com/repos/{repo}/releases?per_page=100",
+              headers={
+                  "Accept": "application/vnd.github+json",
+                  "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                  "X-GitHub-Api-Version": "2022-11-28",
+                  "User-Agent": "eureka-apk-builder",
+              },
+          )
           with urllib.request.urlopen(request) as response:
               releases = json.load(response)
-
-          matches = []
-          for release in releases:
-              for asset in release.get("assets", []):
-                  if asset.get("name") == wanted and asset.get("state") == "uploaded":
-                      matches.append((release.get("created_at", ""), asset))
+          matches = [
+              (release.get("created_at", ""), asset)
+              for release in releases
+              for asset in release.get("assets", [])
+              if asset.get("name") == wanted and asset.get("state") == "uploaded"
+          ]
           if not matches:
-              raise SystemExit(
-                  "Base APK is not attached to a GitHub Release. "
-                  f"Attach the already supplied file once as '{wanted}' to the draft Release, "
-                  "then future builds will find it automatically. No URL input is needed."
-              )
+              raise SystemExit(f"Missing Release asset: {wanted}")
           matches.sort(key=lambda item: item[0], reverse=True)
           asset = matches[0][1]
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"asset_api_url=https://api.github.com/repos/{repo}/releases/assets/{asset['id']}\n")
-              output.write(f"asset_size={asset['size']}\n")
-          print(f"Using Release asset: {asset['name']} ({asset['size']} bytes)")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"asset_api_url=https://api.github.com/repos/{repo}/releases/assets/{asset['id']}\n")
+              out.write(f"asset_size={asset['size']}\n")
+          print(f"Using {asset['name']} ({asset['size']} bytes)")
           PY
 
-      - name: Download and validate base APK
+      - name: Download and verify exact base APK
         env:
           APK_ASSET_API_URL: ${{ steps.base_apk.outputs.asset_api_url }}
           GH_TOKEN: ${{ github.token }}
@@ -108,98 +104,52 @@ jobs:
             -H "Authorization: Bearer $GH_TOKEN" \
             -H "X-GitHub-Api-Version: 2022-11-28" \
             "$APK_ASSET_API_URL" -o input/base.apk
-          test -s input/base.apk
           unzip -tq input/base.apk
           ACTUAL_SHA="$(sha256sum input/base.apk | awk '{print $1}')"
           EXPECTED_SHA="651ddd146896bc7b8e8113a10ac0bbb38dcb26eb5cfee7b093e8b1d162143bc9"
           echo "$ACTUAL_SHA  input/base.apk" | tee dist/base-apk-sha256.txt
-          if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
-            echo "::error::Release asset hash does not match the supplied KeyflawX 1.7.1 APK."
-            exit 1
-          fi
+          test "$ACTUAL_SHA" = "$EXPECTED_SHA"
           keytool -printcert -jarfile input/base.apk > dist/base-apk-signer.txt 2>&1 || true
 
-      - name: Remove Telegram and account verification
+      - name: Remove Telegram/account verification
         run: |
           set -euo pipefail
-          python3 tools/patch_account_verification.py input/base.apk input/base-no-account-auth.apk
-          python3 tools/test_account_verification_patch.py input/base-no-account-auth.apk
+          python3 tools/patch_account_verification.py input/base.apk work/base-no-account-auth.apk
+          python3 tools/test_account_verification_patch.py work/base-no-account-auth.apk
 
-      - name: Add Tools item to bottom editor toolbar
+      - name: Keep only the Tools toolbar addition
         run: |
           set -euo pipefail
-          python3 tools/patch_bottom_tools_toolbar.py input/base-no-account-auth.apk input/base-with-tools.apk
-          python3 tools/test_bottom_tools_toolbar.py input/base-with-tools.apk
+          python3 tools/patch_bottom_tools_toolbar.py work/base-no-account-auth.apk work/base-with-tools.apk
+          python3 tools/test_bottom_tools_toolbar.py work/base-with-tools.apk
 
-      - name: Download current Apktool
+      - name: Change app identity without rebuilding the application
         run: |
           set -euo pipefail
-          python3 - <<'PY'
-          import json
-          import urllib.request
+          python3 tools/patch_manifest_identity.py \
+            work/base-with-tools.apk work/identity-patched.apk \
+            --new-package com.eureka.keyflawx
+          python3 tools/test_manifest_identity.py \
+            work/base-with-tools.apk work/identity-patched.apk \
+            --new-package com.eureka.keyflawx
+          echo "Application ID: com.eureka.keyflawx" > dist/app-identity.txt
+          echo "Base APK: KeyflawX 1.7.1 (source versionCode 45)" >> dist/app-identity.txt
+          echo "Output versionCode: 46" >> dist/app-identity.txt
+          echo "Only account-verification + Tools DEX patches are applied." >> dist/app-identity.txt
+          echo "No Apktool decode/rebuild or APK overlay is used." >> dist/app-identity.txt
 
-          request = urllib.request.Request(
-              "https://api.github.com/repos/iBotPeaches/Apktool/releases/latest",
-              headers={"Accept": "application/vnd.github+json", "User-Agent": "eureka-apk-workflow"},
-          )
-          with urllib.request.urlopen(request) as response:
-              release = json.load(response)
-          assets = [
-              asset for asset in release.get("assets", [])
-              if asset["name"].lower().startswith("apktool")
-              and asset["name"].lower().endswith(".jar")
-              and not any(x in asset["name"].lower() for x in ("sources", "javadoc", ".asc"))
-          ]
-          if not assets:
-              raise SystemExit("No Apktool JAR found in the latest release.")
-          assets.sort(key=lambda asset: (len(asset["name"]), asset["name"]))
-          with open("apktool-url.txt", "w") as output:
-              output.write(assets[0]["browser_download_url"])
-          PY
-          curl --fail --location --silent --show-error "$(cat apktool-url.txt)" -o "$RUNNER_TEMP/apktool.jar"
-
-      - name: Decode, apply overlays, and rename application ID
+      - name: Recheck both requested patches in final unsigned APK
         run: |
           set -euo pipefail
-          java -Xmx6G -jar "$RUNNER_TEMP/apktool.jar" d -f input/base-with-tools.apk -o work/decoded
-          if [ -d patches/apktool-overlay ]; then
-            cp -a patches/apktool-overlay/. work/decoded/
-          fi
-          python3 tools/rename_package.py work/decoded --new-package com.eureka.bru
+          python3 tools/test_account_verification_patch.py work/identity-patched.apk
+          python3 tools/test_bottom_tools_toolbar.py work/identity-patched.apk
+          unzip -tq work/identity-patched.apk
 
-      - name: Increment Android version code
-        run: |
-          python3 - <<'PY'
-          import re
-          from pathlib import Path
-
-          path = Path("work/decoded/apktool.yml")
-          text = path.read_text(encoding="utf-8")
-          pattern = re.compile(r"(?m)^(\s+versionCode:\s*)(['\"]?)(\d+)\2\s*$")
-          match = pattern.search(text)
-          if not match:
-              raise SystemExit("Could not locate versionCode in apktool.yml; refusing to build an unchanged version code.")
-          old = int(match.group(3))
-          text = text[:match.start(3)] + str(old + 1) + text[match.end(3):]
-          path.write_text(text, encoding="utf-8")
-          Path("dist/version-code.txt").write_text(f"{old} -> {old + 1}\n", encoding="utf-8")
-          PY
-
-      - name: Rebuild APK
+      - name: Align APK
         run: |
           set -euo pipefail
-          java -Xmx6G -jar "$RUNNER_TEMP/apktool.jar" b work/decoded -o work/rebuilt-unaligned.apk
-          zipalign -f -p 4 work/rebuilt-unaligned.apk work/rebuilt-aligned.apk
-
-      - name: Verify Tools bytecode survived Apktool rebuild
-        run: |
-          set -euo pipefail
-          python3 tools/test_bottom_tools_toolbar.py work/rebuilt-unaligned.apk
-
-      - name: Verify package rename preserves original class references
-        run: |
-          set -euo pipefail
-          python3 tools/test_package_rename.py work/rebuilt-unaligned.apk work/decoded/AndroidManifest.xml
+          zipalign -f -p 4 work/identity-patched.apk work/identity-aligned.apk
+          zipalign -c -v 4 work/identity-aligned.apk
 
       - name: Sign and verify APK
         env:
@@ -209,7 +159,6 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
-
           present=0
           for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
             if [ -n "${!name}" ]; then present=$((present + 1)); fi
@@ -222,31 +171,22 @@ jobs:
             KEY_PASS="$KEY_PASSWORD"
             ALIAS="$KEY_ALIAS"
             SIGNING_MODE="persistent"
-            echo "Using configured persistent signing key."
           elif [ "$present" -eq 0 ]; then
-            # Temporary key allows the user to install and test this build now.
-            # It is intentionally not exported; later builds will need a persistent key
-            # to update this installation without uninstalling.
             KS_PATH="$RUNNER_TEMP/eureka-test-signing.jks"
             KS_PASS="$(openssl rand -hex 24)"
             KEY_PASS="$KS_PASS"
             ALIAS="eureka-test"
             keytool -genkeypair -noprompt -v \
-              -keystore "$KS_PATH" \
-              -storetype JKS \
-              -storepass "$KS_PASS" \
-              -keypass "$KEY_PASS" \
-              -alias "$ALIAS" \
-              -keyalg RSA -keysize 2048 -validity 10000 \
+              -keystore "$KS_PATH" -storetype JKS \
+              -storepass "$KS_PASS" -keypass "$KEY_PASS" \
+              -alias "$ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Eureka Temporary Test, OU=APK Test, O=Eureka, L=NA, ST=NA, C=IN"
             SIGNING_MODE="temporary-test"
-            echo "No persistent key configured; generating a one-run test key."
           else
-            echo "::error::Signing secrets are partially configured. Set all four secrets or remove all four to use a temporary test key."
+            echo "::error::Set all four signing secrets or remove all four."
             exit 1
           fi
 
-          test -s "$KS_PATH"
           apksigner sign \
             --ks "$KS_PATH" \
             --ks-key-alias "$ALIAS" \
@@ -256,7 +196,7 @@ jobs:
             --v2-signing-enabled true \
             --v3-signing-enabled true \
             --out dist/KeyflawX-mod-signed.apk \
-            work/rebuilt-aligned.apk
+            work/identity-aligned.apk
 
           zipalign -c -v 4 dist/KeyflawX-mod-signed.apk
           apksigner verify --verbose --print-certs dist/KeyflawX-mod-signed.apk | tee dist/signature-verification.txt
@@ -264,13 +204,12 @@ jobs:
           echo "$SIGNING_MODE" > dist/signing-mode.txt
           if [ "$SIGNING_MODE" = "temporary-test" ]; then
             cat > dist/INSTALL-NOTE.txt <<'EOF'
-          This APK is signed with a temporary one-run test key.
-          It is suitable for installing and testing the current UI change.
-          The temporary private key is not retained by the workflow.
-          A later build will have a different signature, so uninstall this test
-          build before installing another temporary-key build.
-          Configure one persistent keystore in GitHub Actions secrets before
-          keeping this installation or updating it in place.
+          This build uses the separate package ID com.eureka.keyflawx, so it
+          does not replace the original com.alluka.keyflawx installation.
+          It is signed with a temporary one-run test key. For a later test
+          build, uninstall this modified package first unless a persistent
+          GitHub Actions signing key is configured. The original app is not
+          affected by uninstalling the modified package.
           EOF
           else
             echo "Signed with the persistent repository Actions keystore." > dist/INSTALL-NOTE.txt
