@@ -1,0 +1,165 @@
+name: Build identity-only gray-screen control APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build-identity-control.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eureka-identity-control-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  control:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Configure Android SDK
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          test -d "$SDK_ROOT"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          test -n "$SDKMANAGER"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+
+      - name: Install build tools
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$(command -v sdkmanager)"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platform-tools" "build-tools;35.0.0"
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+
+      - name: Find exact original 1.7.1 APK in Releases
+        id: base_apk
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, urllib.request
+          repo = os.environ["GITHUB_REPOSITORY"]
+          wanted = "keyflawx-1.7.1-custom.apk"
+          request = urllib.request.Request(
+              f"https://api.github.com/repos/{repo}/releases?per_page=100",
+              headers={
+                  "Accept": "application/vnd.github+json",
+                  "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                  "X-GitHub-Api-Version": "2022-11-28",
+                  "User-Agent": "eureka-identity-control",
+              },
+          )
+          with urllib.request.urlopen(request) as response:
+              releases = json.load(response)
+          matches = [
+              (release.get("created_at", ""), asset)
+              for release in releases
+              for asset in release.get("assets", [])
+              if asset.get("name") == wanted and asset.get("state") == "uploaded"
+          ]
+          if not matches:
+              raise SystemExit(f"Missing Release asset: {wanted}")
+          matches.sort(key=lambda item: item[0], reverse=True)
+          asset = matches[0][1]
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              print(f"asset_api_url=https://api.github.com/repos/{repo}/releases/assets/{asset['id']}", file=out)
+          PY
+
+      - name: Download and verify unmodified base
+        env:
+          APK_ASSET_API_URL: ${{ steps.base_apk.outputs.asset_api_url }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p input work dist
+          curl --fail --location --silent --show-error --retry 3 \
+            -H "Accept: application/octet-stream" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "$APK_ASSET_API_URL" -o input/base.apk
+          unzip -tq input/base.apk
+          ACTUAL_SHA="$(sha256sum input/base.apk | awk '{print $1}')"
+          EXPECTED_SHA="651ddd146896bc7b8e8113a10ac0bbb38dcb26eb5cfee7b093e8b1d162143bc9"
+          echo "$ACTUAL_SHA  input/base.apk" | tee dist/base-apk-sha256.txt
+          test "$ACTUAL_SHA" = "$EXPECTED_SHA"
+          keytool -printcert -jarfile input/base.apk > dist/original-signer.txt
+
+      - name: Change package identity only (no DEX patches)
+        run: |
+          set -euo pipefail
+          python3 tools/patch_manifest_identity.py \
+            input/base.apk work/identity-only.apk \
+            --new-package com.eureka.keyflawx
+          python3 tools/test_manifest_identity.py \
+            input/base.apk work/identity-only.apk \
+            --new-package com.eureka.keyflawx
+          cat > dist/CONTROL-NOTE.txt <<'EOF'
+          Identity-only diagnostic control.
+          Base: KeyflawX 1.7.1, exact SHA-256 verified.
+          Changes: application ID, app-owned manifest permissions/authorities,
+          versionCode, and same-length legacy media path (only if present).
+          No account-verification, Tools, UI, Compose, resource, or native
+          library modifications are included. No Apktool decode/rebuild runs.
+          This APK is re-signed and therefore does not retain the original
+          signing certificate. It installs as com.eureka.keyflawx.
+          EOF
+          echo "Input app: com.alluka.keyflawx" > dist/app-identity.txt
+          echo "Output app: com.eureka.keyflawx" >> dist/app-identity.txt
+          echo "Version code: 46" >> dist/app-identity.txt
+
+      - name: Align and verify archive
+        run: |
+          set -euo pipefail
+          zipalign -f -p 4 work/identity-only.apk work/identity-only-aligned.apk
+          zipalign -c -v 4 work/identity-only-aligned.apk
+          unzip -tq work/identity-only-aligned.apk
+
+      - name: Sign control APK with temporary key
+        run: |
+          set -euo pipefail
+          KS_PATH="$RUNNER_TEMP/eureka-identity-control.jks"
+          KS_PASS="$(openssl rand -hex 24)"
+          keytool -genkeypair -noprompt -v \
+            -keystore "$KS_PATH" -storetype JKS \
+            -storepass "$KS_PASS" -keypass "$KS_PASS" \
+            -alias eureka-control -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Eureka Identity Control, OU=APK Test, O=Eureka, L=NA, ST=NA, C=IN"
+          apksigner sign \
+            --ks "$KS_PATH" \
+            --ks-key-alias eureka-control \
+            --ks-pass "pass:$KS_PASS" \
+            --key-pass "pass:$KS_PASS" \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out dist/KeyflawX-identity-only-control.apk \
+            work/identity-only-aligned.apk
+          zipalign -c -v 4 dist/KeyflawX-identity-only-control.apk
+          apksigner verify --verbose --print-certs dist/KeyflawX-identity-only-control.apk | tee dist/signature-verification.txt
+          sha256sum dist/KeyflawX-identity-only-control.apk | tee dist/control-apk-sha256.txt
+
+      - name: Upload identity-only control
+        uses: actions/upload-artifact@v4
+        with:
+          name: keyflawx-identity-only-control
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
