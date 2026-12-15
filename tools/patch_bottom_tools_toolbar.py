@@ -26,8 +26,11 @@ INSERT_AT=0x0c3
 BLOCK=[
  0x0522,ICON_CLASS, 0x0613,8, 0x3070,ICON_CTOR,0x0d65,
  0x0614,0x4f4c,0x544f, 0x3071,FACTORY,0x0156, 0x050c,
- 0x0962,CALLBACK_FIELD, 0x0a1a,LABEL_ID, 0x5a71,RENDERER,0x915c,0x0000
+ 0x0962,CALLBACK_FIELD, 0x0a1a,LABEL_ID,
+ 0x106e,0xFFFF,0x000a,0x0a0c, 0x5a71,RENDERER,0x915c,0x0000
 ]
+TOOLS_LABEL="Tools" + (" " * 31)
+TRIM_METHOD=("Ljava/lang/String;","trim","Ljava/lang/String;",[])
 
 def p32(b,o,v): struct.pack_into("<I",b,o,v)
 def p16(b,o,v): struct.pack_into("<H",b,o,v)
@@ -59,6 +62,10 @@ def patch(dex_bytes):
  if dex.methods.count(ROW_METHOD)!=1:raise ValueError("Bottom toolbar builder not uniquely found")
  if dex.strs[LABEL_ID]!="ToolbarRequester is not initialized.":raise ValueError("Unexpected sorted label slot")
  if dex.strs[OLD_STRING_ID]!="Unexpected state ":raise ValueError("Expected replacement string slot changed")
+ if len(TOOLS_LABEL)!=36 or not (dex.strs[LABEL_ID-1] < TOOLS_LABEL < dex.strs[LABEL_ID+1]):
+  raise ValueError("Padded Tools label must preserve the original sorted string_id position")
+ trim_method_idx=dex.methods.index(TRIM_METHOD)
+ block=BLOCK.copy();block[19]=trim_method_idx
  row=next(c for c in dex.classes if c["name"]==ROW_CLASS)
  mid=dex.methods.index(ROW_METHOD)
  entry=next(x for x in dex.cmethods(row) if x[0]==mid)
@@ -81,31 +88,38 @@ def patch(dex_bytes):
  co,ix=found[0];abspos=co+16+2*ix
  if dex.b[abspos]!=0x1a:raise ValueError("Old string reference isn't const-string")
  p16(dex.b,abspos+2,OLD_STRING_ID)
- # Replace within the original sorted string_data allocation (Tools is shorter).
+ # Replace the 36-unit string with a same-sized label. DEX string_data items are
+ # traversed sequentially by ART; shortening this item without rebuilding every
+ # following offset corrupts the packed string_data section. Padding is trimmed
+ # immediately before rendering so the visible label remains exactly "Tools".
  string_count,string_ids_off=struct.unpack_from("<II",dex.b,0x38)
  if LABEL_ID>=string_count:raise ValueError("Label string id out of range")
  string_off=struct.unpack_from("<I",dex.b,string_ids_off+LABEL_ID*4)[0]
- old_len,_=uleb(dex.b,string_off)
- replacement=enc_uleb(5)+b"Tools\x00"
- if len(replacement)>len(enc_uleb(old_len))+old_len+1:raise ValueError("Tools doesn't fit existing string_data slot")
- dex.b[string_off:string_off+len(replacement)]=replacement
- if len(BLOCK)!=22:raise AssertionError("Tools block size changed")
- new_units=units[:INSERT_AT]+BLOCK+units[INSERT_AT:]
- new_units[0xa0]=209
- new_units[0x1d]=0x158
- if len(new_units)!=378:raise AssertionError("Expanded toolbar method size changed")
+ old_len,content_off=uleb(dex.b,string_off)
+ old_end=dex.b.find(0,content_off)
+ if old_end<0:raise ValueError("Original Tools label string is unterminated")
+ old_item_size=old_end+1-string_off
+ replacement=enc_uleb(old_len)+TOOLS_LABEL.encode("utf-8")+b"\x00"
+ if old_len!=36 or len(replacement)!=old_item_size:
+  raise ValueError("Padded Tools label must preserve the exact original string_data item size")
+ dex.b[string_off:string_off+old_item_size]=replacement
+ if len(block)!=26:raise AssertionError("Tools block size changed")
+ new_units=units[:INSERT_AT]+block+units[INSERT_AT:]
+ new_units[0xa0]=213
+ new_units[0x1d]=0x15c
+ if len(new_units)!=382:raise AssertionError("Expanded toolbar method size changed")
  # No existing if-eqz branch may jump into the inserted code.
  i=0
  while i<len(new_units):
   op=new_units[i]&255;hi=new_units[i]>>8;ln=olen(op,hi,new_units,i,len(new_units))
   if op==0x38:
    rel=struct.unpack("<h",struct.pack("<H",new_units[i+1]))[0];target=i+rel
-   if INSERT_AT<=target<INSERT_AT+len(BLOCK):raise ValueError("Branch enters inserted Tools block")
+   if INSERT_AT<=target<INSERT_AT+len(block):raise ValueError("Branch enters inserted Tools block")
   i+=max(1,ln)
  code=bytearray(struct.pack("<HHHHII",regs,ins,outs,tries,0,len(new_units)))
  code+=struct.pack("<"+"H"*len(new_units),*new_units)
  code+=b"\x00"*((-len(code))%4)
- if len(code)!=0x304:raise AssertionError("Expanded code_item must be 0x304 bytes")
+ if len(code)!=0x30c:raise AssertionError("Expanded code_item must be 0x30c bytes")
  b=dex.b;mapoff=struct.unpack_from("<I",b,0x34)[0]
  mapn=struct.unpack_from("<I",b,mapoff)[0]
  entries=[struct.unpack_from("<HHII",b,mapoff+4+i*12) for i in range(mapn)]

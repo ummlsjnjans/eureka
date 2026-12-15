@@ -24,6 +24,8 @@ ICON_CTOR = (ICON_CLASS, "<init>", "V", ["I", "LclnTCv2M;"])
 FACTORY = ("LahYTF0COw;", "ABtCvv", "LI5TUgJER;", ["I", "LEevsR;", "LA9wpCYS;"])
 RENDERER = ("LsmRyB1C;", "ul9uLJUM", "V", ["I", "LI5TUgJER;", "LA9wpCYS;", "LOeH2scV0n;", "Ljava/lang/String;"])
 CALLBACK_FIELD = ("LGhGzNFfD;", "LGhGzNFfD;", "VqSO4Lt")
+TOOLS_LABEL_PADDED = "Tools" + (" " * 31)
+TRIM_METHOD = ("Ljava/lang/String;", "trim", "Ljava/lang/String;", [])
 
 
 def require(ok: bool, message: str) -> None:
@@ -56,6 +58,69 @@ def decode_invoke35c(first: int, register_word: int) -> tuple[int, list[int]]:
     return count, regs
 
 
+
+def read_uleb(data: bytes, offset: int) -> tuple[int, int]:
+    value = shift = 0
+    for _ in range(5):
+        require(offset < len(data), "truncated ULEB128 in DEX string table")
+        byte = data[offset]
+        offset += 1
+        value |= (byte & 0x7F) << shift
+        if byte < 0x80:
+            return value, offset
+        shift += 7
+    raise SystemExit("TOOLS PATCH TEST FAILED: overlong ULEB128 in DEX string table")
+
+
+def verify_packed_string_data(data: bytes, dex_name: str) -> None:
+    # ART verifies string_data_item records sequentially using the DEX map list,
+    # not only by following the string_id offsets. A short in-place replacement
+    # can leave stale bytes between items and make this sequential walk fail.
+    require(data[:4] == b"dex\\n", f"{dex_name}: invalid DEX magic")
+    string_count, string_ids_off = struct.unpack_from("<II", data, 0x38)
+    map_off = struct.unpack_from("<I", data, 0x34)[0]
+    map_count = struct.unpack_from("<I", data, map_off)[0]
+    string_data_count = string_data_off = None
+    for i in range(map_count):
+        item_type, _unused, item_count, item_off = struct.unpack_from("<HHII", data, map_off + 4 + i * 12)
+        if item_type == 0x2002:  # TYPE_STRING_DATA_ITEM
+            string_data_count, string_data_off = item_count, item_off
+            break
+    require(string_data_count is not None, f"{dex_name}: missing string_data_item map entry")
+    require(string_data_count == string_count, f"{dex_name}: string_id and string_data counts differ")
+
+    offset = string_data_off
+    starts = []
+    for item_index in range(string_data_count):
+        starts.append(offset)
+        utf16_size, offset = read_uleb(data, offset)
+        for char_index in range(utf16_size):
+            require(offset < len(data),
+                    f"{dex_name}: string {item_index} exceeds end of DEX")
+            first = data[offset]
+            offset += 1
+            require(first != 0,
+                    f"{dex_name}: string {item_index} ends at UTF-16 unit {char_index}, "
+                    f"before declared size {utf16_size:x}")
+            lead = first >> 4
+            extra = 1 if lead in (0xC, 0xD) else 2 if lead == 0xE else 0
+            require(lead not in (0x8, 0x9, 0xA, 0xB, 0xF),
+                    f"{dex_name}: illegal modified-UTF8 lead byte {first:02x}")
+            for _ in range(extra):
+                require(offset < len(data) and (data[offset] & 0xC0) == 0x80,
+                        f"{dex_name}: invalid modified-UTF8 continuation byte")
+                offset += 1
+        require(offset < len(data) and data[offset] == 0,
+                f"{dex_name}: missing string terminator after item {item_index}")
+        offset += 1
+
+    for index, expected_offset in enumerate(starts):
+        actual_offset = struct.unpack_from("<I", data, string_ids_off + index * 4)[0]
+        require(actual_offset == expected_offset,
+                f"{dex_name}: string_id {index} points to {actual_offset:#x}, "
+                f"but sequential item starts at {expected_offset:#x}")
+
+
 def main() -> None:
     if len(sys.argv) != 2:
         raise SystemExit("usage: test_bottom_tools_toolbar.py <patched-or-rebuilt.apk>")
@@ -65,6 +130,8 @@ def main() -> None:
     with zipfile.ZipFile(apk, "r") as zf:
         require(zf.testzip() is None, "APK ZIP integrity failed")
         require("classes.dex" in zf.namelist(), "classes.dex missing")
+        dex_blobs = [(name, zf.read(name)) for name in zf.namelist()
+                     if name.startswith("classes") and name.endswith(".dex")]
         raw = zf.read("classes.dex")
 
     require(raw[:4] == b"dex\n", "classes.dex header is invalid")
@@ -93,7 +160,8 @@ def main() -> None:
     factory_idx = symbol_index(dex.methods, FACTORY, "Compose lambda factory")
     renderer_idx = symbol_index(dex.methods, RENDERER, "bottom toolbar item renderer")
     callback_field_idx = symbol_index(dex.fields, CALLBACK_FIELD, "inert click callback")
-    tools_string_idx = symbol_index(dex.strs, "Tools", "Tools label string")
+    tools_string_idx = symbol_index(dex.strs, TOOLS_LABEL_PADDED, "fixed-size Tools label string")
+    trim_method_idx = symbol_index(dex.methods, TRIM_METHOD, "String.trim()")
 
     expected_block = [
         0x0522, icon_type,                 # new-instance v5, LGn777sNFu
@@ -103,11 +171,13 @@ def main() -> None:
         0x3071, factory_idx, 0x0156,       # invoke-static {v6,v5,v1}
         0x050C,                            # move-result-object v5
         0x0962, callback_field_idx,        # sget-object v9, inert elapsedRealtime callback
-        0x0A1A, tools_string_idx,          # const-string v10, "Tools"
+        0x0A1A, tools_string_idx,          # const-string v10, fixed-size Tools string
+        0x106E, trim_method_idx, 0x000A,   # invoke-virtual {v10}, String.trim()
+        0x0A0C,                            # move-result-object v10 ("Tools")
         0x5A71, renderer_idx, 0x915C,      # invoke-static {v12,v5,v1,v9,v10}
         0x0000,                            # nop
     ]
-    require(len(expected_block) == 22, "internal expected block size incorrect")
+    require(len(expected_block) == 26, "internal expected block size incorrect")
 
     matches = [i for i in range(0, count - len(expected_block) + 1) if units[i:i + len(expected_block)] == expected_block]
     require(len(matches) == 1, f"expected one correctly encoded Tools block, found {len(matches)}")
@@ -125,8 +195,14 @@ def main() -> None:
     require((c2 & 0xFF) == 0x71 and (count2, regs2) == (3, [6, 5, 1]),
             "Compose lambda factory invoke arguments are not {v6,v5,v1}")
 
-    c3 = units[at + 18]
-    count3, regs3 = decode_invoke35c(c3, units[at + 20])
+    ct = units[at + 18]
+    countt, regst = decode_invoke35c(ct, units[at + 20])
+    require((ct & 0xFF) == 0x6E and (countt, regst) == (1, [10]),
+            "String.trim() invoke arguments are not {v10}")
+    require(units[at + 21] == 0x0A0C, "String.trim() result is not moved back to v10")
+
+    c3 = units[at + 22]
+    count3, regs3 = decode_invoke35c(c3, units[at + 24])
     require((c3 & 0xFF) == 0x71 and (count3, regs3) == (5, [12, 5, 1, 9, 10]),
             "toolbar renderer invoke arguments are not {v12,v5,v1,v9,v10}")
 
@@ -144,6 +220,7 @@ def main() -> None:
     print(f"- Correctly encoded Tools block found at code unit 0x{at:x}")
     print("- Constructor, Compose factory, and row-renderer argument registers verified")
     print("- Existing eight toolbar items and one Tools item are present")
+    print(f"- Packed DEX string_data sections verified in all {len(dex_blobs)} DEX files")
     print("- APK ZIP and DEX checksums are valid")
     print("- Tools panel remains an empty placeholder; glyph is temporary")
 

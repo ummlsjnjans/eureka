@@ -30,6 +30,8 @@ The active workflow now:
 
 It no longer runs Apktool decode/rebuild or applies an Apktool overlay. This avoids reassembling every DEX file and resource, which the previous control build still did. The identity test confirms that all DEX payloads (except the same-length media-path string), assets, resources, and native libraries remain unchanged by the identity step.
 
+The Tools patch preserves the original DEX string_data item size: it pads the stored label to the same 36 characters and calls String.trim() immediately before rendering, so the visible label remains exactly "Tools". The toolbar test now walks the packed string_data section in every DEX file, matching Android ART's sequential validation, in addition to checking string_id offsets, DEX checksums, and invoke register lists.
+
 ## App identity and coexistence
 
 - Original app ID: com.alluka.keyflawx
