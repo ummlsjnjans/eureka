@@ -76,7 +76,7 @@ def verify_packed_string_data(data: bytes, dex_name: str) -> None:
     # ART verifies string_data_item records sequentially using the DEX map list,
     # not only by following the string_id offsets. A short in-place replacement
     # can leave stale bytes between items and make this sequential walk fail.
-    require(data[:4] == b"dex\\n", f"{dex_name}: invalid DEX magic")
+    require(data[:4] == b"dex\n", f"{dex_name}: invalid DEX magic")
     string_count, string_ids_off = struct.unpack_from("<II", data, 0x38)
     map_off = struct.unpack_from("<I", data, 0x34)[0]
     map_count = struct.unpack_from("<I", data, map_off)[0]
