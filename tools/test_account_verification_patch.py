@@ -38,7 +38,7 @@ def find_field_index(dex: Dex, signature: tuple) -> int:
         raise SystemExit(f"PATCH TEST FAILED: missing field symbol {signature}")
 
 
-def method_units(dex: Dex, cls: str, name: str, ret: str, args: list[str]) -> list[int]:
+def method_code(dex: Dex, cls: str, name: str, ret: str, args: list[str]):
     for class_def in dex.classes:
         if class_def["name"] != cls:
             continue
@@ -46,8 +46,12 @@ def method_units(dex: Dex, cls: str, name: str, ret: str, args: list[str]) -> li
             method = dex.methods[method_idx]
             if method[1] == name and method[2] == ret and method[3] == args:
                 require(code_off != 0, f"{cls}->{name} has no code")
-                return dex.code(code_off)[-1]
+                return dex.code(code_off)
     raise SystemExit(f"PATCH TEST FAILED: missing method {cls}->{name}")
+
+
+def method_units(dex: Dex, cls: str, name: str, ret: str, args: list[str]) -> list[int]:
+    return method_code(dex, cls, name, ret, args)[-1]
 
 
 def main() -> None:
@@ -91,35 +95,42 @@ def main() -> None:
         0x0011,
     ], "gate-state ban check / verified fallback malformed")
 
-    feature = method_units(d, policy, "isFeatureAllowed", "Z", ["Ljava/lang/String;"])
+    feature_code = method_code(d, policy, "isFeatureAllowed", "Z", ["Ljava/lang/String;"])
+    feature_regs, feature_ins = feature_code[0], feature_code[1]
+    feature = feature_code[-1]
+    require((feature_regs, feature_ins) == (4, 2),
+            f"AccountPolicy.isFeatureAllowed register layout changed: registers={feature_regs}, ins={feature_ins}")
     require(feature[:17] == [
-        0x106e, banned, 0x0002,
-        0x000a,
+        0x106e, banned, 0x0002,       # invoke ban check on v2 (p0=this)
+        0x000a,                       # move-result v0
         0x0038, 0x0004,
-        0x0012,
-        0x000f,
-        0x2054, restricted,
-        0x2072, list_contains, 0x0030,
-        0x000a,
-        0x00df, 0x0100,
-        0x000f,
-    ], "policy ban/restrictedFeatures logic malformed")
+        0x0012, 0x000f,               # banned -> return false from v0
+        0x2054, restricted,            # v0 = this.restrictedFeatures (this=v2)
+        0x2072, list_contains, 0x0030, # contains(v3=String argument)
+        0x000a,                       # move-result v0
+        0x00df, 0x0100,               # invert contains result
+        0x000f,                       # return boolean v0
+    ], "policy ban/restrictedFeatures method uses invalid registers or malformed logic")
 
     instance_field = find_field_index(d, (manager, manager, "instance"))
     current_policy = find_field_index(d, (manager, policy, "currentPolicy"))
     policy_check = find_method_index(d, (policy, "isFeatureAllowed", "Z", ["Ljava/lang/String;"]))
-    manager_gate = method_units(d, manager, "isFeatureAllowed", "Z", ["Ljava/lang/String;"])
+    manager_code = method_code(d, manager, "isFeatureAllowed", "Z", ["Ljava/lang/String;"])
+    manager_regs, manager_ins = manager_code[0], manager_code[1]
+    manager_gate = manager_code[-1]
+    require((manager_regs, manager_ins) == (2, 1),
+            f"AccountPolicyManager.isFeatureAllowed register layout changed: registers={manager_regs}, ins={manager_ins}")
     require(manager_gate[:15] == [
         0x0062, instance_field,
         0x0038, 0x000b,
         0x0054, current_policy,
         0x0038, 0x0007,
         0x206e, policy_check, 0x0010,
-        0x010a,
-        0x010f,
-        0x1012,
-        0x010f,
-    ], "manager feature fallback malformed")
+        0x000a,                      # move-result v0, not String parameter v1
+        0x000f,                      # return v0
+        0x1012,                      # no manager/policy -> true in v0
+        0x000f,                      # return v0
+    ], "manager feature fallback uses invalid registers or malformed control flow")
 
     void_methods = [
         (manager, "onActivityCreate", ["Landroid/app/Activity;"]),
