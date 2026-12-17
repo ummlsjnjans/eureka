@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT))
 from dexlite import Dex  # noqa: E402
 from patch_manifest_identity import parse_axml, r16, r32  # noqa: E402
 
-EXPECTED_CLASSES3_SHA256 = "b8c97851c615f84519c1a19bff1dc52e3f01b0cbb3c3dd549da3155fb24ece0f"
+EXPECTED_LAUNCHER_DEX_SHA256 = "b8c97851c615f84519c1a19bff1dc52e3f01b0cbb3c3dd549da3155fb24ece0f"
 PACKAGE = "com.eureka.keyflawx"
 OLD_PACKAGE = "com.alluka.keyflawx"
 GATE_STATE = "Lcom/alluka/keyflawx/auth/AccountPolicy$GateState;"
@@ -83,16 +83,26 @@ def main() -> int:
         require(zf.testzip() is None, "APK ZIP integrity failed")
         names = set(zf.namelist())
         require({"classes.dex", "classes2.dex", "classes3.dex", "AndroidManifest.xml"}.issubset(names), "required APK entries missing")
-        dex_raw = zf.read("classes3.dex")
-        require(hashlib.sha256(dex_raw).hexdigest() == EXPECTED_CLASSES3_SHA256, "classes3.dex differs from verified 1.0 DEX")
-        require(dex_raw[12:32] == hashlib.sha1(dex_raw[32:]).digest(), "classes3 SHA-1 invalid")
-        require(struct.unpack_from("<I", dex_raw, 8)[0] == (zlib.adler32(dex_raw[12:]) & 0xFFFFFFFF), "classes3 Adler-32 invalid")
-        tmp = args.apk.parent / (args.apk.stem + ".verify.classes3.dex")
+        dex_raw = zf.read("classes2.dex")
+        require(hashlib.sha256(dex_raw).hexdigest() == EXPECTED_CLASSES3_SHA256, "classes2.dex differs from verified launcher DEX")
+        require(dex_raw[12:32] == hashlib.sha1(dex_raw[32:]).digest(), "launcher DEX SHA-1 invalid")
+        require(struct.unpack_from("<I", dex_raw, 8)[0] == (zlib.adler32(dex_raw[12:]) & 0xFFFFFFFF), "launcher DEX Adler-32 invalid")
+        tmp = args.apk.parent / (args.apk.stem + ".verify.launcher.dex")
         tmp.write_bytes(dex_raw)
         try:
             d = Dex(tmp)
         finally:
             tmp.unlink(missing_ok=True)
+        require(any(cls["name"] == "Lcom/alluka/keyflawx/MainActivity;" for cls in d.classes),
+                "launcher MainActivity is not defined in classes2.dex")
+        other_tmp = args.apk.parent / (args.apk.stem + ".verify.classes3.dex")
+        other_tmp.write_bytes(zf.read("classes3.dex"))
+        try:
+            other_dex = Dex(other_tmp)
+            require(not any(cls["name"] == "Lcom/alluka/keyflawx/MainActivity;" for cls in other_dex.classes),
+                    "launcher MainActivity unexpectedly remains in classes3.dex")
+        finally:
+            other_tmp.unlink(missing_ok=True)
         gate = method_code(d, POLICY, "getGateState", GATE_STATE, [])[-1]
         verified_field = d.fields.index((GATE_STATE, GATE_STATE, "VERIFIED"))
         require(gate[:3] == [0x0062, verified_field, 0x0011] and not any(gate[3:]), "gate state is not a clean VERIFIED return")
@@ -103,7 +113,7 @@ def main() -> int:
         require(not any(feature[9:]), "feature method has stale tail")
         status = method_code(d, "LsBdI1DoRUZ;", "VjuiSz15", "Z", [])[-1]
         require(status[:2] == [0x1012, 0x000F] and not any(status[2:]), "startup status method malformed")
-        require(not any("1.7.2" in s for s in d.strs), "old 1.7.2 display strings remain in classes3")
+        require(not any("1.7.2" in s for s in d.strs), "old 1.7.2 display strings remain in launcher DEX")
         package, code, version, stale, components = manifest_info(zf.read("AndroidManifest.xml"))
         require(package == PACKAGE, f"wrong app package: {package}")
         require(code == 1 and version == "1.0", f"wrong app version: {version} ({code})")
@@ -117,7 +127,8 @@ def main() -> int:
                 require(native.count(encoded_package(OLD_PACKAGE, key)) == 0, f"{path}: stale encrypted package pin {key}")
         require(not any(n.startswith("META-INF/") and n.upper().endswith((".SF", ".RSA", ".DSA", ".EC")) for n in names), "old signatures remain in unsigned output")
     print("KEYFLAWX 1.0 TEST PASSED")
-    print("- exact 1.0 DEX fingerprint, gate bytecode and preserved local restrictedFeatures check")
+    print("- launcher MainActivity is in classes2.dex; exact launcher DEX fingerprint and gate bytecode verified")
+    print("- preserved local restrictedFeatures check")
     print("- package ID com.eureka.keyflawx, version 1.0 (code 1)")
     print("- both native ABI package/certificate pins updated")
     print("- ZIP and DEX integrity verified")
