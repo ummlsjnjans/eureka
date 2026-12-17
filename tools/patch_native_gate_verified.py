@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
-"""Accept the native account-verification result during KeyflawX startup.
+"""Remove only KeyflawX's native account-policy startup gate in both ABIs.
 
-Version locked to the KeyflawX 1.7.1 arm64 libkeyflaw_guard.so. The JNI helper
-still executes normally, but its final boolean return is made successful so
-CreditsBridge.launch/resumeGate can continue through the existing native UI
-initialization instead of requiring a prior gate_verified account preference.
+Targets the exact 1.7.1 libkeyflaw_guard.so binaries. The gate helper reads
+keyflaw_policy_cache (gate_verified, gate_uid, gate_seal). Its callers use the
+boolean solely as an account-policy precondition. We return true from that
+helper before it reads preferences, preserving the surrounding JNI launch,
+resume, rendering, package-identity and native-initialization code.
+
+The earlier patch changed only the helper's success-path return instruction;
+that did not affect the false-preference branches. This version patches the
+actual helper entry in ARM64 and ARMv7, and restores the old success-path edit.
 """
 from __future__ import annotations
 import argparse
@@ -18,10 +23,26 @@ OLD_CERT_SHA256 = bytes.fromhex(
     "9c9b98b07076f8f4830433ea7da55846e26a00f994b0fe9ff889fe451128ecbe"
 )
 PACKAGE_KEYS = (85, 93, 102)
-LIB_PATH = "lib/arm64-v8a/libkeyflaw_guard.so"
-GATE_RETURN_VADDR = 0x11D24
-EXPECTED_RETURN_WORD = 0x2A1903E0  # mov w0, w25
-PATCHED_RETURN_WORD = 0x52800020   # movz w0, #1
+LIBRARIES = {
+    "lib/arm64-v8a/libkeyflaw_guard.so": {
+        "elf_class": 2, "machine": 183, "cert_occurrences": 1,
+        "entry_va": 0x116D4,
+        "entry_before": bytes.fromhex("610400b4ff4306d1"),
+        "entry_after": bytes.fromhex("20008052c0035fd6"),  # mov w0,#1; ret
+        "restore_va": 0x11D24,
+        "restore_before": bytes.fromhex("20008052"),       # prior bad patch
+        "restore_after": bytes.fromhex("e003192a"),        # original mov w0,w25
+    },
+    "lib/armeabi-v7a/libkeyflaw_guard.so": {
+        "elf_class": 1, "machine": 40, "cert_occurrences": 2,
+        "entry_va": 0x110B0,
+        "entry_before": bytes.fromhex("f04f2de91cb08de2"),
+        "entry_after": bytes.fromhex("0100a0e31eff2fe1"),  # mov r0,#1; bx lr
+        "restore_va": None,
+        "restore_before": None,
+        "restore_after": None,
+    },
+}
 
 
 def encoded_package(package: str, key: int) -> bytes:
@@ -29,46 +50,70 @@ def encoded_package(package: str, key: int) -> bytes:
     return bytes(value ^ ((key + 13 * i) & 0xFF) for i, value in enumerate(raw))
 
 
-def elf_vaddr_to_offset(data: bytes, address: int) -> int:
-    if data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
-        raise ValueError("Expected little-endian ELF64 native library")
-    machine = struct.unpack_from("<H", data, 18)[0]
-    if machine != 183:
-        raise ValueError(f"Expected AArch64 ELF (e_machine=183), got {machine}")
-    phoff = struct.unpack_from("<Q", data, 0x20)[0]
-    phentsize, phnum = struct.unpack_from("<HH", data, 0x36)
-    for i in range(phnum):
-        at = phoff + i * phentsize
-        p_type, _flags, p_offset, p_vaddr, _paddr, p_filesz, _p_memsz, _align = struct.unpack_from(
-            "<IIQQQQQQ", data, at
-        )
+def elf_vaddr_to_offset(data: bytes, address: int, elf_class: int, machine: int) -> int:
+    if data[:4] != b"\x7fELF" or data[4] != elf_class or data[5] != 1:
+        raise ValueError(f"Expected little-endian ELF class {elf_class}")
+    if struct.unpack_from("<H", data, 18)[0] != machine:
+        raise ValueError(f"Unexpected ELF machine; expected {machine}")
+    if elf_class == 2:
+        phoff = struct.unpack_from("<Q", data, 0x20)[0]
+        phentsize, phnum = struct.unpack_from("<HH", data, 0x36)
+        fmt = "<IIQQQQQQ"
+    else:
+        phoff = struct.unpack_from("<I", data, 0x1C)[0]
+        phentsize, phnum = struct.unpack_from("<HH", data, 0x2A)
+        fmt = "<IIIIIIII"
+
+    for index in range(phnum):
+        at = phoff + index * phentsize
+        values = struct.unpack_from(fmt, data, at)
+        p_type = values[0]
+        if elf_class == 2:
+            p_offset, p_vaddr, p_filesz = values[2], values[3], values[5]
+        else:
+            p_offset, p_vaddr, p_filesz = values[1], values[2], values[4]
         if p_type == 1 and p_vaddr <= address < p_vaddr + p_filesz:
             return p_offset + address - p_vaddr
-    raise ValueError(f"No file-backed PT_LOAD segment contains virtual address {address:#x}")
+    raise ValueError(f"No file-backed PT_LOAD segment contains VA {address:#x}")
 
 
-def patch_library(data: bytes, package: str, signer: bytes) -> bytes:
+def validate_identity(data: bytes, path: str, package: str, signer: bytes) -> None:
+    spec = LIBRARIES[path]
     for key in PACKAGE_KEYS:
         new_pin = encoded_package(package, key)
         old_pin = encoded_package(OLD_PACKAGE, key)
         if data.count(new_pin) != 1:
-            raise ValueError(f"Updated package pin for key {key} is missing/ambiguous; run native identity patch first")
+            raise ValueError(f"{path}: package identity pin for key {key} missing/ambiguous")
         if data.count(old_pin) != 0:
-            raise ValueError(f"Old package pin for key {key} remains")
-    if data.count(signer) != 1:
-        raise ValueError("Build signer digest does not match the native identity pin")
+            raise ValueError(f"{path}: original package pin for key {key} remains")
+    if data.count(signer) != spec["cert_occurrences"]:
+        raise ValueError(f"{path}: signer pin occurrence count does not match build certificate")
     if data.count(OLD_CERT_SHA256) != 0:
-        raise ValueError("Old signer digest remains in native library")
+        raise ValueError(f"{path}: original signer pin remains")
 
-    file_offset = elf_vaddr_to_offset(data, GATE_RETURN_VADDR)
-    word = struct.unpack_from("<I", data, file_offset)[0]
-    if word != EXPECTED_RETURN_WORD:
+
+def patch_library(data: bytes, path: str, package: str, signer: bytes) -> bytes:
+    spec = LIBRARIES[path]
+    validate_identity(data, path, package, signer)
+    entry_off = elf_vaddr_to_offset(data, spec["entry_va"], spec["elf_class"], spec["machine"])
+    actual = data[entry_off:entry_off + len(spec["entry_before"])]
+    if actual != spec["entry_before"]:
         raise ValueError(
-            f"Unexpected account-gate return instruction at VA {GATE_RETURN_VADDR:#x}: {word:#010x}"
+            f"{path}: account-policy helper entry changed: {actual.hex()} "
+            f"(expected {spec['entry_before'].hex()}); refusing unknown binary"
         )
 
     out = bytearray(data)
-    struct.pack_into("<I", out, file_offset, PATCHED_RETURN_WORD)
+    out[entry_off:entry_off + len(spec["entry_after"])] = spec["entry_after"]
+
+    if spec["restore_va"] is not None:
+        restore_off = elf_vaddr_to_offset(data, spec["restore_va"], spec["elf_class"], spec["machine"])
+        prior = data[restore_off:restore_off + 4]
+        if prior != spec["restore_before"]:
+            raise ValueError(
+                f"{path}: unexpected old success-path patch at {spec['restore_va']:#x}: {prior.hex()}"
+            )
+        out[restore_off:restore_off + 4] = spec["restore_after"]
     return bytes(out)
 
 
@@ -85,29 +130,30 @@ def main() -> int:
         ap.error(f"Package must be exactly {len(OLD_PACKAGE)} ASCII characters")
     try:
         args.new_package.encode("ascii")
-    except UnicodeEncodeError:
-        ap.error("Package must be ASCII")
-    if len(args.signer_sha256) != 64:
-        ap.error("--signer-sha256 must be 64 hex digits")
-    try:
         signer = bytes.fromhex(args.signer_sha256)
-    except ValueError:
-        ap.error("--signer-sha256 must be 64 hex digits")
+    except (UnicodeEncodeError, ValueError):
+        ap.error("Package must be ASCII and signer SHA-256 must be hexadecimal")
+    if len(signer) != 32:
+        ap.error("--signer-sha256 must be 64 hexadecimal digits")
 
-    with zipfile.ZipFile(args.input_apk, "r") as src:
-        if LIB_PATH not in src.namelist():
-            raise SystemExit(f"APK missing {LIB_PATH}; this patch targets the arm64 KeyflawX 1.7.1 build")
-        patched = patch_library(src.read(LIB_PATH), args.new_package, signer)
+    with zipfile.ZipFile(args.input_apk, "r") as source:
+        missing = set(LIBRARIES) - set(source.namelist())
+        if missing:
+            raise SystemExit(f"APK is missing native libraries: {sorted(missing)}")
+        patched = {
+            path: patch_library(source.read(path), path, args.new_package, signer)
+            for path in LIBRARIES
+        }
         args.output_apk.parent.mkdir(parents=True, exist_ok=True)
-        with zipfile.ZipFile(args.output_apk, "w") as dst:
-            for info in src.infolist():
-                payload = patched if info.filename == LIB_PATH else src.read(info.filename)
-                dst.writestr(info, payload)
-    print("NATIVE ACCOUNT GATE PATCH PASSED")
-    print(f"- SharedPreferences gate_verified result forced true at VA {GATE_RETURN_VADDR:#x}")
-    print("- Native JNI verification helper still executes; only its final boolean is adjusted")
-    print("- Startup/resume continue through the original native initialization path")
-    print("- Only arm64 libkeyflaw_guard.so changed")
+        with zipfile.ZipFile(args.output_apk, "w") as destination:
+            for info in source.infolist():
+                destination.writestr(info, patched.get(info.filename, source.read(info.filename)))
+
+    print("NATIVE ACCOUNT-POLICY GATE PATCH PASSED")
+    print("- ARM64 helper entry now returns true before gate_verified/gate_uid/gate_seal checks")
+    print("- ARMv7 helper entry receives the equivalent return-true patch")
+    print("- Previous incorrect ARM64 success-path patch restored")
+    print("- Other native launch/resume initialization code is unchanged")
     print(f"Wrote {args.output_apk}")
     return 0
 
