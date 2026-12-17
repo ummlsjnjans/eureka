@@ -180,10 +180,21 @@ jobs:
             --new-package com.eureka.keyflawx \
             --signer-sha256 "$EUREKA_CERT_SHA256"
 
+      - name: Remove native gate_verified startup requirement
+        run: |
+          set -euo pipefail
+          python3 tools/patch_native_gate_verified.py \
+            work/base-native-identity.apk work/base-native-gate-open.apk \
+            --new-package com.eureka.keyflawx \
+            --signer-sha256 "$EUREKA_CERT_SHA256"
+          python3 tools/test_native_gate_verified.py work/base-native-gate-open.apk \
+            --new-package com.eureka.keyflawx \
+            --signer-sha256 "$EUREKA_CERT_SHA256"
+
       - name: Keep only the Tools toolbar addition
         run: |
           set -euo pipefail
-          python3 tools/patch_bottom_tools_toolbar.py work/base-native-identity.apk work/base-with-tools.apk
+          python3 tools/patch_bottom_tools_toolbar.py work/base-native-gate-open.apk work/base-with-tools.apk
           python3 tools/test_bottom_tools_toolbar.py work/base-with-tools.apk
 
       - name: Change app identity without rebuilding the application
@@ -198,7 +209,7 @@ jobs:
           echo "Application ID: com.eureka.keyflawx" > dist/app-identity.txt
           echo "Base APK: KeyflawX 1.7.1 (source versionCode 45)" >> dist/app-identity.txt
           echo "Output versionCode: 46" >> dist/app-identity.txt
-          echo "Account verification removed; native package/certificate identity updated; Tools toolbar addition applied." >> dist/app-identity.txt
+          echo "Account verification removed; native package/certificate identity updated; native gate_verified startup requirement removed; Tools toolbar addition applied." >> dist/app-identity.txt
           echo "No Apktool decode/rebuild or APK overlay is used." >> dist/app-identity.txt
 
       - name: Recheck both requested patches in final unsigned APK
@@ -206,6 +217,9 @@ jobs:
           set -euo pipefail
           python3 tools/test_account_verification_patch.py work/identity-patched.apk
           python3 tools/test_native_identity.py work/identity-patched.apk \
+            --new-package com.eureka.keyflawx \
+            --signer-sha256 "$EUREKA_CERT_SHA256"
+          python3 tools/test_native_gate_verified.py work/identity-patched.apk \
             --new-package com.eureka.keyflawx \
             --signer-sha256 "$EUREKA_CERT_SHA256"
           python3 tools/test_bottom_tools_toolbar.py work/identity-patched.apk
