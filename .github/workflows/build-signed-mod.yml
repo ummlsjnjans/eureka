@@ -117,10 +117,16 @@ jobs:
           python3 tools/patch_account_verification.py input/base.apk work/base-no-account-auth.apk
           python3 tools/test_account_verification_patch.py work/base-no-account-auth.apk
 
+      - name: Stop native identity checks from closing the editor
+        run: |
+          set -euo pipefail
+          python3 tools/patch_native_startup_gate.py work/base-no-account-auth.apk work/base-startup-gate-open.apk
+          python3 tools/test_native_startup_gate.py work/base-startup-gate-open.apk
+
       - name: Keep only the Tools toolbar addition
         run: |
           set -euo pipefail
-          python3 tools/patch_bottom_tools_toolbar.py work/base-no-account-auth.apk work/base-with-tools.apk
+          python3 tools/patch_bottom_tools_toolbar.py work/base-startup-gate-open.apk work/base-with-tools.apk
           python3 tools/test_bottom_tools_toolbar.py work/base-with-tools.apk
 
       - name: Change app identity without rebuilding the application
@@ -135,13 +141,14 @@ jobs:
           echo "Application ID: com.eureka.keyflawx" > dist/app-identity.txt
           echo "Base APK: KeyflawX 1.7.1 (source versionCode 45)" >> dist/app-identity.txt
           echo "Output versionCode: 46" >> dist/app-identity.txt
-          echo "Only account-verification + Tools DEX patches are applied." >> dist/app-identity.txt
+          echo "Account-verification, startup-gate, and Tools DEX patches are applied." >> dist/app-identity.txt
           echo "No Apktool decode/rebuild or APK overlay is used." >> dist/app-identity.txt
 
       - name: Recheck both requested patches in final unsigned APK
         run: |
           set -euo pipefail
           python3 tools/test_account_verification_patch.py work/identity-patched.apk
+          python3 tools/test_native_startup_gate.py work/identity-patched.apk
           python3 tools/test_bottom_tools_toolbar.py work/identity-patched.apk
           unzip -tq work/identity-patched.apk
 
