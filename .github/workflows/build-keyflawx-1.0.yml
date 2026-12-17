@@ -1,0 +1,187 @@
+name: Build KeyflawX 1.0 from 1.7.2
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keyflawx-1.0-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Check out the 1.0 patch workspace
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Configure Android SDK tools
+        run: |
+          set -euo pipefail
+          SDK_ROOT="$ANDROID_HOME"
+          if [ -z "$SDK_ROOT" ]; then SDK_ROOT="$ANDROID_SDK_ROOT"; fi
+          if [ -z "$SDK_ROOT" ]; then SDK_ROOT="/usr/local/lib/android/sdk"; fi
+          test -d "$SDK_ROOT"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          test -n "$SDKMANAGER"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+
+      - name: Install Android build tools
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "build-tools;35.0.0"
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+
+      - name: Locate the exact 1.7.2 source APK Release asset
+        id: base_apk
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, urllib.request
+          repo = os.environ["GITHUB_REPOSITORY"]
+          wanted = "keyflawx-1.7.2-universal.apk"
+          req = urllib.request.Request(
+              f"https://api.github.com/repos/{repo}/releases?per_page=100",
+              headers={"Accept":"application/vnd.github+json",
+                       "Authorization":"Bearer " + os.environ["GH_TOKEN"],
+                       "X-GitHub-Api-Version":"2022-11-28",
+                       "User-Agent":"eureka-keyflawx-builder"})
+          with urllib.request.urlopen(req) as r:
+              releases = json.load(r)
+          matches = [(rel.get("created_at", ""), asset)
+                     for rel in releases for asset in rel.get("assets", [])
+                     if asset.get("name") == wanted and asset.get("state") == "uploaded"]
+          if not matches:
+              raise SystemExit(
+                  f"Missing Release asset {wanted}. Upload the user-provided 1.7.2 APK "
+                  "to a GitHub Release, then run this workflow again.")
+          matches.sort(key=lambda x: x[0], reverse=True)
+          asset = matches[0][1]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"asset_api_url=https://api.github.com/repos/{repo}/releases/assets/{asset['id']}\n")
+          print(f"Using {asset['name']} ({asset['size']} bytes)")
+          PY
+
+      - name: Download and verify the exact 1.7.2 APK
+        env:
+          APK_ASSET_API_URL: ${{ steps.base_apk.outputs.asset_api_url }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p input work dist
+          curl --fail --location --silent --show-error --retry 3 \
+            -H "Accept: application/octet-stream" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "$APK_ASSET_API_URL" -o input/keyflawx-1.7.2-universal.apk
+          unzip -tq input/keyflawx-1.7.2-universal.apk
+          ACTUAL="$(sha256sum input/keyflawx-1.7.2-universal.apk | awk '{print $1}')"
+          EXPECTED="3ee02a7e81a92b9cc895d2c65d08414bce2d1423d0b2f795c926084acd9cf59a"
+          echo "$ACTUAL  input/keyflawx-1.7.2-universal.apk" | tee dist/base-apk-sha256.txt
+          test "$ACTUAL" = "$EXPECTED"
+
+      - name: Prepare signing key and native signer pin
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          count=0
+          for key in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -n "$(printenv "$key")" ]; then count=$((count + 1)); fi
+          done
+          if [ "$count" -eq 4 ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/eureka-signing.jks"
+            KS_PATH="$RUNNER_TEMP/eureka-signing.jks"
+            KS_PASS="$KEYSTORE_PASSWORD"; KEY_PASS="$KEY_PASSWORD"; ALIAS="$KEY_ALIAS"
+            MODE="persistent"
+          elif [ "$count" -eq 0 ]; then
+            KS_PATH="$RUNNER_TEMP/eureka-test-signing.jks"
+            KS_PASS="$(openssl rand -hex 24)"; KEY_PASS="$KS_PASS"; ALIAS="eureka-test"
+            keytool -genkeypair -noprompt -v -keystore "$KS_PATH" -storetype JKS \
+              -storepass "$KS_PASS" -keypass "$KEY_PASS" -alias "$ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Eureka KeyflawX 1.0, OU=APK Build, O=Eureka, L=NA, ST=NA, C=IN"
+            MODE="temporary-test"
+          else
+            echo "::error::Set all four signing secrets or remove all four."
+            exit 1
+          fi
+          keytool -exportcert -keystore "$KS_PATH" -storepass "$KS_PASS" \
+            -alias "$ALIAS" -file "$RUNNER_TEMP/eureka-signer.der"
+          CERT_SHA256="$(openssl dgst -sha256 "$RUNNER_TEMP/eureka-signer.der" | awk '{print $2}')"
+          {
+            echo "EUREKA_KEYSTORE_PATH=$KS_PATH"
+            echo "EUREKA_KEYSTORE_PASS=$KS_PASS"
+            echo "EUREKA_KEY_PASS=$KEY_PASS"
+            echo "EUREKA_KEY_ALIAS=$ALIAS"
+            echo "EUREKA_SIGNING_MODE=$MODE"
+            echo "EUREKA_CERT_SHA256=$CERT_SHA256"
+          } >> "$GITHUB_ENV"
+          echo "$CERT_SHA256" > dist/native-signer-pin.txt
+
+      - name: Patch 1.7.2 into the separate KeyflawX 1.0 app
+        run: |
+          set -euo pipefail
+          python3 tools/patch_keyflawx_172.py \
+            input/keyflawx-1.7.2-universal.apk work/KeyflawX-1.0-unsigned.apk \
+            --new-package com.eureka.keyflawx \
+            --version-name 1.0 --version-code 1 \
+            --signer-sha256 "$EUREKA_CERT_SHA256"
+          python3 tools/test_keyflawx_172.py work/KeyflawX-1.0-unsigned.apk \
+            --signer-sha256 "$EUREKA_CERT_SHA256"
+
+      - name: Align and sign KeyflawX 1.0
+        run: |
+          set -euo pipefail
+          zipalign -f -p 4 work/KeyflawX-1.0-unsigned.apk work/KeyflawX-1.0-aligned.apk
+          zipalign -c -v 4 work/KeyflawX-1.0-aligned.apk
+          apksigner sign \
+            --ks "$EUREKA_KEYSTORE_PATH" \
+            --ks-key-alias "$EUREKA_KEY_ALIAS" \
+            --ks-pass "pass:$EUREKA_KEYSTORE_PASS" \
+            --key-pass "pass:$EUREKA_KEY_PASS" \
+            --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
+            --out dist/KeyflawX-1.0.apk work/KeyflawX-1.0-aligned.apk
+          zipalign -c -v 4 dist/KeyflawX-1.0.apk
+          apksigner verify --verbose --print-certs dist/KeyflawX-1.0.apk | tee dist/signature-verification.txt
+          sha256sum dist/KeyflawX-1.0.apk | tee dist/mod-apk-sha256.txt
+          echo "$EUREKA_SIGNING_MODE" > dist/signing-mode.txt
+          cat > dist/INSTALL-NOTE.txt <<EOF
+          Application ID: com.eureka.keyflawx
+          Version: 1.0 (versionCode 1)
+          Base: exact KeyflawX 1.7.2 universal APK
+          EOF
+          if [ "$EUREKA_SIGNING_MODE" = "temporary-test" ]; then
+            cat >> dist/INSTALL-NOTE.txt <<'EOF'
+          This workflow run used a temporary signing key. Uninstall an earlier
+          modified com.eureka.keyflawx build before installing this artifact.
+          The original com.alluka.keyflawx installation is unaffected.
+          Configure the four repository signing secrets for repeatable updates.
+          EOF
+          fi
+
+      - name: Upload signed APK and verification records
+        uses: actions/upload-artifact@v4
+        with:
+          name: keyflawx-1.0
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
