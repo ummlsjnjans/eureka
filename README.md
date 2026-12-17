@@ -13,7 +13,7 @@ This repository contains a version-locked patch and GitHub Actions build recipe 
 
 The first local 1.0 APK was not correctly ZIP-aligned. Its manifest set `android:extractNativeLibs="false"`, but several uncompressed APK entries, including both native libraries, were not aligned. Android may reject such a package during installation with a generic parsing error.
 
-The corrected local APK has SHA-256 `63d8d69ef0cd5ae254e63d405542999555f259ef07a479b69b29ba16f9622ca9`. Its stored entries are 4-byte aligned and its uncompressed native libraries are 16-KiB aligned. The native certificate pins were updated to match the new signing certificate. ZIP integrity, DEX checksums, native identity pins, the APK Signature Scheme v2 signature, and the whole-APK content digest were checked. The manifest has minSdk 26 and targetSdk 36; v2 is therefore used for the supported Android range. Physical-device installation is still required to confirm the fix.
+The next repaired test APK has SHA-256 `5eab8ae0f4dfd42d02ba655278f38fa0b43e38566680011e7a8c5e486bfb53bb`. The runtime error showed Android could not resolve the launcher class from the third DEX slot. The class was present in `classes3.dex`, so the manifest class name was not changed. Instead, the complete `classes2.dex` and `classes3.dex` payloads were swapped, placing `com.alluka.keyflawx.MainActivity` and its 706-class launcher DEX in `classes2.dex`. Both DEX payloads remain byte-for-byte unchanged; only their ZIP entry names were exchanged. Stored APK entries are 4-byte aligned and native libraries are 16-KiB aligned. ZIP CRCs, DEX SHA-1/Adler32, DEX table/class-data bounds, manifest identity, native package/signer pins, APK v1 JAR signature and APK Signature Scheme v2 digest were checked. Physical-device launch testing is still required.
 
 The repaired APK was signed with a fresh local test key. Uninstall an earlier modified `com.eureka.keyflawx` build before installing it; the original `com.alluka.keyflawx` app is unaffected. That local APK is not yet a GitHub Release asset.
 
@@ -41,7 +41,7 @@ The workflow checks its SHA-256 against the pinned 1.7.2 input before patching. 
 
 The workflow signs with a temporary one-run key when no signing secrets are set. For install-over updates between builds, configure all four Actions secrets: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD`. Never commit the keystore or passwords.
 
-The workflow now runs `zipalign -P 16 4` and `tools/test_apk_alignment.py` before and after signing. This checks 4-byte alignment for all stored entries and 16-KiB alignment for uncompressed native libraries. It uploads the APK, signature verification, signer pin, and SHA-256 records as a GitHub Actions artifact named `keyflawx-1.0`.
+The workflow now runs `tools/reorder_keyflawx_launch_dex.py` after patching and before the DEX regression tests. It verifies that the launcher is in `classes2.dex` and the exact original launcher DEX fingerprint is preserved. It then runs `zipalign -P 16 4` and `tools/test_apk_alignment.py` before and after signing. This checks 4-byte alignment for all stored entries and 16-KiB alignment for uncompressed native libraries. It uploads the APK, signature verification, signer pin, and SHA-256 records as a GitHub Actions artifact named `keyflawx-1.0`.
 
 ## Tests and limitations
 
