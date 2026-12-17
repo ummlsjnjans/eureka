@@ -117,6 +117,12 @@ jobs:
           python3 tools/patch_account_verification.py input/base.apk work/base-no-account-auth.apk
           python3 tools/test_account_verification_patch.py work/base-no-account-auth.apk
 
+      - name: Disable Java package and signer startup integrity kill gate
+        run: |
+          set -euo pipefail
+          python3 tools/patch_startup_integrity.py work/base-no-account-auth.apk work/base-startup-integrity-open.apk
+          python3 tools/test_startup_integrity.py work/base-startup-integrity-open.apk
+
       - name: Prepare signing key and native certificate pin
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -173,7 +179,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/patch_native_identity.py \
-            work/base-no-account-auth.apk work/base-native-identity.apk \
+            work/base-startup-integrity-open.apk work/base-native-identity.apk \
             --new-package com.eureka.keyflawx \
             --signer-sha256 "$EUREKA_CERT_SHA256"
           python3 tools/test_native_identity.py work/base-native-identity.apk \
@@ -203,7 +209,7 @@ jobs:
           echo "Application ID: com.eureka.keyflawx" > dist/app-identity.txt
           echo "Base APK: KeyflawX 1.7.1 (source versionCode 45)" >> dist/app-identity.txt
           echo "Output versionCode: 46" >> dist/app-identity.txt
-          echo "Account verification removed; native package/certificate identity updated; native account-policy startup gate adjusted." >> dist/app-identity.txt
+          echo "Telegram/account verification removed; Java package/signer process-kill gate disabled; native package/certificate identity updated; native gate_verified helper adjusted." >> dist/app-identity.txt
           echo "Tools toolbar DEX insertion intentionally omitted for Compose rendering isolation test." >> dist/app-identity.txt
           echo "No Apktool decode/rebuild or APK overlay is used." >> dist/app-identity.txt
 
@@ -211,6 +217,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/test_account_verification_patch.py work/identity-patched.apk
+          python3 tools/test_startup_integrity.py work/identity-patched.apk
           python3 tools/test_native_identity.py work/identity-patched.apk \
             --new-package com.eureka.keyflawx \
             --signer-sha256 "$EUREKA_CERT_SHA256"
