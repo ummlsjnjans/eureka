@@ -1,20 +1,18 @@
 #!/usr/bin/env python3
-"""Validate the KeyflawX 1.7.1 arm64 native account-gate result patch."""
+"""Validate the real account-policy helper entry patch in both native ABIs."""
 from __future__ import annotations
 import argparse
-import struct
 import zipfile
 from pathlib import Path
 from patch_native_gate_verified import (
-    DEFAULT_PACKAGE, LIB_PATH, OLD_CERT_SHA256, OLD_PACKAGE,
-    PATCHED_RETURN_WORD, PACKAGE_KEYS, GATE_RETURN_VADDR,
-    elf_vaddr_to_offset, encoded_package,
+    DEFAULT_PACKAGE, LIBRARIES, OLD_CERT_SHA256, OLD_PACKAGE,
+    encoded_package, elf_vaddr_to_offset,
 )
 
 
 def require(ok: bool, message: str) -> None:
     if not ok:
-        raise SystemExit("NATIVE ACCOUNT GATE TEST FAILED: " + message)
+        raise SystemExit("NATIVE ACCOUNT-POLICY TEST FAILED: " + message)
 
 
 def main() -> int:
@@ -27,30 +25,39 @@ def main() -> int:
     try:
         signer = bytes.fromhex(args.signer_sha256)
     except ValueError:
-        raise SystemExit("NATIVE ACCOUNT GATE TEST FAILED: signer SHA-256 is invalid")
+        raise SystemExit("NATIVE ACCOUNT-POLICY TEST FAILED: invalid signer SHA-256")
     require(len(signer) == 32, "signer SHA-256 must be 32 bytes")
 
     with zipfile.ZipFile(args.apk, "r") as apk:
         require(apk.testzip() is None, "APK ZIP CRC failed")
-        require(LIB_PATH in apk.namelist(), f"{LIB_PATH} missing")
-        lib = apk.read(LIB_PATH)
+        for path, spec in LIBRARIES.items():
+            require(path in apk.namelist(), f"{path} missing")
+            lib = apk.read(path)
+            for key in (85, 93, 102):
+                require(lib.count(encoded_package(args.new_package, key)) == 1,
+                        f"{path}: updated package pin missing/ambiguous for key {key}")
+                require(lib.count(encoded_package(OLD_PACKAGE, key)) == 0,
+                        f"{path}: old package pin remains for key {key}")
+            require(lib.count(signer) == spec["cert_occurrences"],
+                    f"{path}: signer pin count mismatch")
+            require(lib.count(OLD_CERT_SHA256) == 0, f"{path}: original signer pin remains")
 
-    for key in PACKAGE_KEYS:
-        require(lib.count(encoded_package(args.new_package, key)) == 1,
-                f"updated package pin missing/ambiguous for key {key}")
-        require(lib.count(encoded_package(OLD_PACKAGE, key)) == 0,
-                f"old package pin remains for key {key}")
-    require(lib.count(signer) == 1, "updated signer pin missing/ambiguous")
-    require(lib.count(OLD_CERT_SHA256) == 0, "old signer pin remains")
+            offset = elf_vaddr_to_offset(lib, spec["entry_va"], spec["elf_class"], spec["machine"])
+            entry = lib[offset:offset + len(spec["entry_after"])]
+            require(entry == spec["entry_after"],
+                    f"{path}: account-policy helper entry is {entry.hex()}, expected {spec['entry_after'].hex()}")
 
-    offset = elf_vaddr_to_offset(lib, GATE_RETURN_VADDR)
-    word = struct.unpack_from("<I", lib, offset)[0]
-    require(word == PATCHED_RETURN_WORD,
-            f"gate return at VA {GATE_RETURN_VADDR:#x} is {word:#010x}, expected {PATCHED_RETURN_WORD:#010x}")
-    print("NATIVE ACCOUNT GATE TEST PASSED")
-    print("- New package and signer pins match the packaged identity")
-    print("- gate_verified preference no longer blocks native launch/resume")
-    print("- Native JNI helper and all remaining initialization instructions are retained")
+            if spec["restore_va"] is not None:
+                restore = elf_vaddr_to_offset(lib, spec["restore_va"], spec["elf_class"], spec["machine"])
+                actual_restore = lib[restore:restore + 4]
+                require(actual_restore == spec["restore_after"],
+                        f"{path}: previous wrong success-path patch was not restored")
+
+    print("NATIVE ACCOUNT-POLICY TEST PASSED")
+    print("- Both ARM64 and ARMv7 policy helpers return true at function entry")
+    print("- gate_verified/gate_uid/gate_seal preference checks are bypassed at the helper")
+    print("- Package and signing identity pins match this APK")
+    print("- Previous ineffective ARM64 success-path patch is removed")
     print("- APK ZIP CRC is valid")
     return 0
 
