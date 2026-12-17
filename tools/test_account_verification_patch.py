@@ -94,6 +94,8 @@ def main() -> None:
         0x0062, verified,
         0x0011,
     ], "gate-state ban check / verified fallback malformed")
+    require(not any(gate[12:]),
+            "AccountPolicy.getGateState still contains stale unreachable instructions")
 
     feature_code = method_code(d, policy, "isFeatureAllowed", "Z", ["Ljava/lang/String;"])
     feature_regs, feature_ins = feature_code[0], feature_code[1]
@@ -111,6 +113,8 @@ def main() -> None:
         0x00df, 0x0100,               # invert contains result
         0x000f,                       # return boolean v0
     ], "policy ban/restrictedFeatures method uses invalid registers or malformed logic")
+    require(not any(feature[17:]),
+            "AccountPolicy.isFeatureAllowed still contains stale unreachable instructions")
 
     instance_field = find_field_index(d, (manager, manager, "instance"))
     current_policy = find_field_index(d, (manager, policy, "currentPolicy"))
@@ -131,6 +135,8 @@ def main() -> None:
         0x1012,                      # no manager/policy -> true in v0
         0x000f,                      # return v0
     ], "manager feature fallback uses invalid registers or malformed control flow")
+    require(not any(manager_gate[15:]),
+            "AccountPolicyManager.isFeatureAllowed retains orphaned old move-result/return instructions")
 
     void_methods = [
         (manager, "onActivityCreate", ["Landroid/app/Activity;"]),
