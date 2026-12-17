@@ -7,8 +7,8 @@ $Stamp = Get-Date -Format "yyyyMMdd-HHmmss"
 $OutDir = Join-Path $Root "KeyflawX-Diagnostics-$Stamp"
 New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 
-function Run-Adb([string[]]$Args, [string]$OutputFile) {
-    $result = & $script:AdbPath @Args 2>&1
+function Run-Adb([string[]]$AdbArguments, [string]$OutputFile) {
+    $result = & $script:AdbPath @AdbArguments 2>&1
     $result | Out-File -FilePath $OutputFile -Encoding utf8
     return $LASTEXITCODE
 }
@@ -70,6 +70,7 @@ try {
 
     Write-Host "Collecting Android crash buffer..."
     Run-Adb @("-s", $serial, "logcat", "-b", "crash", "-d", "-v", "threadtime") (Join-Path $OutDir "android-crash-buffer.log") | Out-Null
+    Run-Adb @("-s", $serial, "logcat", "-d", "-v", "threadtime", "-s", "AndroidRuntime:E", "ActivityTaskManager:W", "WindowManager:W", "SurfaceFlinger:W", "OpenGLRenderer:E", "libc:F", "DEBUG:E") (Join-Path $OutDir "android-system-errors.log") | Out-Null
 
     Write-Host "Collecting app and device state..."
     Run-Adb @("-s", $serial, "shell", "dumpsys", "package", $PackageName) (Join-Path $OutDir "package-state.txt") | Out-Null
