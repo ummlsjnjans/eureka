@@ -60,8 +60,8 @@ def main() -> int:
     status = method_units(dex, STATUS_CHECK)
     require(startup[0] == 0x000E,
             f"startup verifier does not return immediately: first unit={startup[0]:#06x}")
-    require(status[:2] == [0x1012, 0x000F],
-            f"integrity status is not constant true: first units={status[:2]}")
+    require(status[:3] == [0x1012, 0x000F, 0x0000],
+            f"integrity status does not replace the complete original 3-unit const: first units={status[:3]}")
     print("STARTUP INTEGRITY TEST PASSED")
     print("- MainActivity's package/signer process-kill verifier is disabled")
     print("- Later anti-tamper status query returns true")
