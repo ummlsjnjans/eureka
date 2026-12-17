@@ -12,6 +12,11 @@ import zipfile
 import zlib
 from pathlib import Path
 from dexlite import Dex
+from pathlib import Path as _Path
+import sys as _sys
+ROOT = _Path(__file__).resolve().parents[1]
+_sys.path.insert(0, str(ROOT))
+from dexdeep_fixed import olen
 
 
 def require(condition: bool, message: str) -> None:
@@ -136,9 +141,58 @@ def main() -> None:
         (overlay, "showLinkEmailDialog", ["Landroid/app/Activity;", manager]),
         (overlay, "confirmSignOut", ["Landroid/app/Activity;", manager]),
     ]
-    for cls, name, args in void_methods:
-        units = method_units(d, cls, name, "V", args)
-        require(units[0] == 0x000e, f"{cls}->{name} is not disabled")
+    # The 1.7.1 baseline's first instruction widths, read from its original
+    # smali, are locked here. Every disabled method must replace the complete
+    # first instruction, not merely its first code unit.
+    expected_noop_widths = {
+        (manager, "onActivityCreate", ("Landroid/app/Activity;",)): 2,
+        (manager, "onActivityResume", ("Landroid/app/Activity;",)): 2,
+        (manager, "performSyncInternal", ("Z", "Z")): 2,
+        (manager, "renderGateIfNeeded", ("Landroid/app/Activity;",)): 2,
+        (manager, "renderGateOnMain", ()): 2,
+        (manager, "triggerSync", ("Landroid/app/Activity;", "Z", "Z")): 2,
+        (manager, "manualRefreshNow", ("Landroid/app/Activity;",)): 1,
+        (manager, "manualRefreshNow", ("Landroid/app/Activity;", "Lcom/alluka/keyflawx/auth/AccountPolicyManager$ActionCallback;")): 2,
+        (manager, "linkEmailPassword", ("Ljava/lang/String;", "Ljava/lang/String;", "Lcom/alluka/keyflawx/auth/AccountPolicyManager$ActionCallback;")): 2,
+        (manager, "requestLinkCode", ("Z", "Lcom/alluka/keyflawx/auth/AccountPolicyManager$CodeCallback;")): 2,
+        (manager, "unlinkTelegram", ("Lcom/alluka/keyflawx/auth/AccountPolicyManager$ActionCallback;",)): 2,
+        (manager, "signOutAndReset", ("Landroid/app/Activity;",)): 2,
+        (overlay, "showOrUpdate", ("Landroid/app/Activity;", manager)): 3,
+        (overlay, "showOrUpdateInternal", ("Landroid/app/Activity;", manager)): 2,
+        (overlay, "showAccountSheet", ("Landroid/content/Context;",)): 2,
+        (overlay, "showAccountActionsDialog", ("Landroid/app/Activity;", manager)): 3,
+        (overlay, "showLinkEmailDialog", ("Landroid/app/Activity;", manager)): 3,
+        (overlay, "confirmSignOut", ("Landroid/app/Activity;", manager)): 2,
+    }
+    for (cls, name, args), width in expected_noop_widths.items():
+        units = method_units(d, cls, name, "V", list(args))
+        expected = [0x000e] + [0x0000] * (width - 1)
+        require(units[:width] == expected,
+                f"{cls}->{name} does not replace complete {width}-unit first instruction: {units[:width]}")
+
+    # Ensure the custom replacement blocks consist entirely of whole DEX
+    # instructions and never terminate halfway through an operand.
+    for label, units in [
+        ("getGateState", gate),
+        ("AccountPolicy.isFeatureAllowed", feature),
+        ("AccountPolicyManager.isFeatureAllowed", manager_gate),
+    ]:
+        offset = 0
+        while offset < len(units):
+            first = units[offset]
+            width = olen(first & 0xff, first >> 8, units, offset, len(units))
+            require(width > 0 and offset + width <= len(units),
+                    f"{label} replacement ends inside an instruction at {offset}")
+            offset += width
+        require(offset == len(units), f"{label} replacement instruction boundary mismatch")
+
+    print("PATCH TEST PASSED")
+    print("- DEX ZIP/checksum/signature integrity verified")
+    print("- All no-op replacements preserve original instruction boundaries")
+    print("- Custom policy replacements contain only complete DEX instructions")
+    print("- Telegram verification gate disabled")
+    print("- Lifecycle account sync and account-linking UI disabled")
+    print("- Banned/suspended and restrictedFeatures checks remain in place")
 
     print("PATCH TEST PASSED")
     print("- DEX ZIP/checksum/signature integrity verified")
