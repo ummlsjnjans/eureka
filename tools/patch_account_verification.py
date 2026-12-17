@@ -19,6 +19,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from dexlite import Dex  # noqa: E402
+sys.path.insert(0, str(ROOT.parent))
+from dexdeep_fixed import olen  # noqa: E402
 
 AUTH = "Lcom/alluka/keyflawx/auth/"
 ACCOUNT_POLICY = AUTH + "AccountPolicy;"
@@ -50,7 +52,20 @@ def patch_code(dex: Dex, label: str, cls: str, name: str, ret: str, args: list[s
 
 
 def no_op(dex: Dex, label: str, cls: str, name: str, args: list[str]) -> None:
-    patch_code(dex, label, cls, name, "V", args, [0x000e])
+    # return-void is one code unit, but the original first instruction may be
+    # two or three units (e.g. if-nez, iget, invoke-static). Overwrite the
+    # complete original instruction so its operands are not reinterpreted as
+    # new opcodes by ART's verifier.
+    _method_idx, code_off = find_method(dex, cls, name, "V", args)
+    original = dex.code(code_off)[-1]
+    if not original:
+        raise RuntimeError(f"Cannot disable empty method: {label}")
+    first = original[0]
+    width = olen(first & 0xFF, first >> 8, original, 0, len(original))
+    if width < 1 or width > len(original):
+        raise RuntimeError(f"Cannot determine first instruction width for {label}: {width}")
+    replacement = [0x000E] + [0x0000] * (width - 1)
+    patch_code(dex, label, cls, name, "V", args, replacement)
 
 
 def patch_dex(dex_bytes: bytes) -> bytes:
