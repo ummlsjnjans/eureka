@@ -83,8 +83,8 @@ def main() -> int:
         require(zf.testzip() is None, "APK ZIP integrity failed")
         names = set(zf.namelist())
         require({"classes.dex", "classes2.dex", "classes3.dex", "AndroidManifest.xml"}.issubset(names), "required APK entries missing")
-        dex_raw = zf.read("classes2.dex")
-        require(hashlib.sha256(dex_raw).hexdigest() == EXPECTED_CLASSES3_SHA256, "classes2.dex differs from verified launcher DEX")
+        dex_raw = zf.read("classes3.dex")
+        require(hashlib.sha256(dex_raw).hexdigest() == EXPECTED_LAUNCHER_DEX_SHA256, "classes3.dex differs from verified launcher DEX")
         require(dex_raw[12:32] == hashlib.sha1(dex_raw[32:]).digest(), "launcher DEX SHA-1 invalid")
         require(struct.unpack_from("<I", dex_raw, 8)[0] == (zlib.adler32(dex_raw[12:]) & 0xFFFFFFFF), "launcher DEX Adler-32 invalid")
         tmp = args.apk.parent / (args.apk.stem + ".verify.launcher.dex")
@@ -94,13 +94,13 @@ def main() -> int:
         finally:
             tmp.unlink(missing_ok=True)
         require(any(cls["name"] == "Lcom/alluka/keyflawx/MainActivity;" for cls in d.classes),
-                "launcher MainActivity is not defined in classes2.dex")
-        other_tmp = args.apk.parent / (args.apk.stem + ".verify.classes3.dex")
-        other_tmp.write_bytes(zf.read("classes3.dex"))
+                "launcher MainActivity is not defined in classes3.dex")
+        other_tmp = args.apk.parent / (args.apk.stem + ".verify.classes2.dex")
+        other_tmp.write_bytes(zf.read("classes2.dex"))
         try:
             other_dex = Dex(other_tmp)
-            require(not any(cls["name"] == "Lcom/alluka/keyflawx/MainActivity;" for cls in other_dex.classes),
-                    "launcher MainActivity unexpectedly remains in classes3.dex")
+            require(any(cls["name"] == "LF2hTx;" for cls in other_dex.classes),
+                    "F2hTx provider dependency is missing from classes2.dex")
         finally:
             other_tmp.unlink(missing_ok=True)
         gate = method_code(d, POLICY, "getGateState", GATE_STATE, [])[-1]
@@ -127,7 +127,7 @@ def main() -> int:
                 require(native.count(encoded_package(OLD_PACKAGE, key)) == 0, f"{path}: stale encrypted package pin {key}")
         require(not any(n.startswith("META-INF/") and n.upper().endswith((".SF", ".RSA", ".DSA", ".EC")) for n in names), "old signatures remain in unsigned output")
     print("KEYFLAWX 1.0 TEST PASSED")
-    print("- launcher MainActivity is in classes2.dex; exact launcher DEX fingerprint and gate bytecode verified")
+    print("- launcher MainActivity is in classes3.dex; exact launcher DEX fingerprint and gate bytecode verified")
     print("- preserved local restrictedFeatures check")
     print("- package ID com.eureka.keyflawx, version 1.0 (code 1)")
     print("- both native ABI package/certificate pins updated")
