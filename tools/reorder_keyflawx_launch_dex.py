@@ -28,7 +28,7 @@ def read_uleb(data: bytes, pos: int) -> tuple[int, int]:
 
 
 def class_names(data: bytes) -> set[str]:
-    if data[:4] != b"dex\\n":
+    if data[:4] != b"dex\n":
         raise ValueError("Entry is not a DEX file")
 
     def u32(pos: int) -> int:
