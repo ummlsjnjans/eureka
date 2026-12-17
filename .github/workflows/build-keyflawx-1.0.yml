@@ -162,15 +162,15 @@ jobs:
           # Restore native ComposeView.setContent setup, but suppress the timed Credits dialog runnable.
           python3 tools/repair_keyflawx_compose_content.py \
             work/KeyflawX-1.0-merged.apk work/KeyflawX-1.0-unsigned.apk
-          python3 tools/test_keyflawx_compose_content.py work/KeyflawX-1.0-unsigned.apk
 
-      - name: ZIP-align the APK, including native libraries
+      - name: ZIP-align APK and run final Compose startup checks
         run: |
           set -euo pipefail
           # 4-byte alignment for stored entries; 16-KiB page alignment for .so files.
           zipalign -f -P 16 4 work/KeyflawX-1.0-unsigned.apk work/KeyflawX-1.0-aligned.apk
           zipalign -c -v -P 16 4 work/KeyflawX-1.0-aligned.apk
           python3 tools/test_apk_alignment.py work/KeyflawX-1.0-aligned.apk
+          python3 tools/test_keyflawx_compose_content.py work/KeyflawX-1.0-aligned.apk
 
       - name: Sign KeyflawX 1.0
         run: |
