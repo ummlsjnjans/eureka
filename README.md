@@ -1,67 +1,47 @@
-# Eureka — KeyflawX APK modification workspace
+# Eureka — KeyflawX 1.0 modification workspace
 
-This repository modifies the supplied KeyflawX 1.7.1 APK incrementally. It does not rebuild the app from source.
+This repository contains a version-locked patch and GitHub Actions build recipe for the separate **KeyflawX 1.0** app, based on the user-provided KeyflawX 1.7.2 universal APK. It is an incremental APK modification workspace, not the original application's source project.
 
-## Verified baseline
+## KeyflawX 1.0 identity
 
-- Android application ID: com.alluka.keyflawx
-- Version: 1.7.1 (version code 45)
-- Input APK SHA-256: 651ddd146896bc7b8e8113a10ac0bbb38dcb26eb5cfee7b093e8b1d162143bc9
-- Three DEX files; native libraries for arm64-v8a and armeabi-v7a.
+- App label: KeyflawX
+- Android application ID: \`com.eureka.keyflawx\`
+- Compiled component namespace retained from the source APK: \`com.alluka.keyflawx\`
+- Version name: \`1.0\`
+- Version code: \`1\`
+- Base APK SHA-256: \`3ee02a7e81a92b9cc895d2c65d08414bce2d1423d0b2f795c926084acd9cf59a\`
+- Verified local 1.0 APK SHA-256: \`b6096fce2be1bdc9f78a3f3e0bb39522432e51f3f2dd6951551253ef4b325a9e\`
 
-## Active modifications
+The modified package can be installed alongside the original app. Uninstall a previous test build of \`com.eureka.keyflawx\` before installing a later build when the build used a temporary signing key; this does not remove \`com.alluka.keyflawx\`.
 
-The active build contains only these requested code changes:
+## Changes in the 1.0 patch
 
-1. **Remove Telegram/account verification.** The account patch disables the Telegram gate, account-linking UI/actions, and forced verification refresh. It retains local banned/suspended handling and restrictedFeatures checks; it does not remove local premium-feature restrictions or delete auth classes/native libraries.
-2. **Add the Tools toolbar entry.** The toolbar patch adds a UI-only Tools item after 3D in the bottom add-layer row. It is still a placeholder: it has no functional Tools panel yet.
+- Removes the CreditsBridge launch/resume gate and its delayed UI helper.
+- Disables the Telegram/account-verification overlays and account-linking actions.
+- Makes the account gate report the normal verified state.
+- Keeps the local \`restrictedFeatures\` list check in \`AccountPolicy.isFeatureAllowed\`.
+- Disables the Java package/signer startup-kill check and updates both native ABI package/certificate identity pins for the new package and build signer.
+- Changes the displayed embedded application version/build text to the 1.0 line.
+- Changes the binary manifest package, app-owned permission/provider authorities, version name, and version code.
 
-The build changes the app ID to com.eureka.keyflawx so it can be installed alongside the original app. It also changes the app-owned custom permission and provider authorities, preserves the original compiled class names, and updates the legacy app-media directory string where that string exists.
+The patch keeps the original 1.7.2 code/assets/resources intact outside the explicitly patched DEX methods, package identity, version text, and native identity pins. The Scripts system, frame-step scrubbing, image Rotobrush assets, and Time Remapping implementation from the 1.7.2 source are retained. Items described as upcoming in the release note are not implemented by this patch.
 
-## Build method — direct APK edits only
+## Rebuilding from GitHub Actions
 
-The active workflow now:
+The workflow is \`.github/workflows/build-keyflawx-1.0.yml\` and is started manually from the repository's **Actions** tab.
 
-- Starts from the exact 1.7.1 Release asset and verifies its SHA-256.
-- Applies only the account-verification and Tools DEX patches.
-- Updates the binary Android manifest directly, including the app ID, app-owned permission, provider authorities, and version code.
-- Changes the legacy app-media path in place when present, without shifting DEX offsets.
-- Removes stale v1 signing metadata, ZIP-aligns, signs, and verifies the output.
+Before running it, add the exact source APK as a GitHub Release asset named:
 
-It no longer runs Apktool decode/rebuild or applies an Apktool overlay. This avoids reassembling every DEX file and resource, which the previous control build still did. The identity test confirms that all DEX payloads (except the same-length media-path string), assets, resources, and native libraries remain unchanged by the identity step.
+\`keyflawx-1.7.2-universal.apk\`
 
-The Tools patch preserves the original DEX string_data item size: it pads the stored label to the same 36 characters and calls String.trim() immediately before rendering, so the visible label remains exactly "Tools". The toolbar test now walks the packed string_data section in every DEX file, matching Android ART's sequential validation, in addition to checking string_id offsets, DEX checksums, and invoke register lists.
+The workflow checks its SHA-256 against the pinned 1.7.2 input before patching. The source APK is not stored in ordinary Git history because it is approximately 123 MB. The existing 1.7.1 workflow is retained separately for historical tests and must not be used to build 1.0.
 
-## App identity and coexistence
+The workflow signs with a temporary one-run key when no signing secrets are set. For install-over updates between builds, configure all four Actions secrets: \`KEYSTORE_BASE64\`, \`KEYSTORE_PASSWORD\`, \`KEY_ALIAS\`, and \`KEY_PASSWORD\`. Never commit the keystore or passwords.
 
-- Original app ID: com.alluka.keyflawx
-- Modified app ID: com.eureka.keyflawx
-- Compiled activity/class namespace remains com.alluka.keyflawx.
-- The custom DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION and provider authorities are renamed to the modified app ID, avoiding the old manifest-level collision.
+The workflow uploads the APK, signature verification, signer pin, and SHA-256 records as a GitHub Actions artifact named \`keyflawx-1.0\`.
 
-The previous original-control workflow changed the app ID but failed to rename that custom permission, and it rebuilt the complete APK through Apktool. Do not use that control artifact as evidence that the direct-edit pipeline fails or succeeds. A gray screen can still be caused by app-level signer/identity checks; build-time ZIP, DEX, manifest, and signature tests do not establish device runtime success.
+## Tests and limitations
 
-## Base APK version
+\`tools/patch_keyflawx_172.py\` is locked to the exact input APK SHA and target DEX/native layouts. \`tools/test_keyflawx_172.py\` checks the exact patched \`classes3.dex\` fingerprint, key gate bytecode, preserved local feature restriction, manifest identity/version, both native signer/package pins, DEX checksums, and ZIP integrity.
 
-The automated build currently uses keyflawx-1.7.1-custom.apk from the GitHub Release because the existing Tools patch is explicitly hash-locked to the 1.7.1 DEX. The newer 1.7.2 APK has been inspected, but the 1.7.1 Tools bytecode patch must not be applied to it. A separate 1.7.2 toolbar map and patch are required before changing the workflow baseline.
-
-The APK must be stored once as a GitHub Release asset under this exact filename: keyflawx-1.7.1-custom.apk.
-
-After that, the workflow discovers it automatically; no APK URL input is needed.
-
-## Signing and installation
-
-The original signing private key is not available. When all four signing secrets are configured, the workflow uses the persistent repository keystore. When none are configured, it generates a temporary key for a one-run test build. Temporary-key builds cannot update one another in place: uninstall the previous modified com.eureka.keyflawx app before installing a later temporary-key build. This does not uninstall or modify the original com.alluka.keyflawx app.
-
-Actions secrets for persistent signing:
-
-- KEYSTORE_BASE64
-- KEYSTORE_PASSWORD
-- KEY_ALIAS
-- KEY_PASSWORD
-
-Never commit the keystore or passwords.
-
-## Runtime status
-
-The current direct-edit workflow must still be tested on a physical device. If it again shows a gray screen, capture the launch exception/ANR from Android logcat before changing more code; do not infer a fix from static checks alone.
+These are static build checks. They do not substitute for launching and testing the APK on a physical Android device. The source APK's closed-source editing code has not been converted into a standalone project.
