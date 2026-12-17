@@ -30,7 +30,7 @@ LIBRARIES = {
         "entry_before": bytes.fromhex("610400b4ff4306d1"),
         "entry_after": bytes.fromhex("20008052c0035fd6"),  # mov w0,#1; ret
         "restore_va": 0x11D24,
-        "restore_before": bytes.fromhex("20008052"),       # prior bad patch
+        "restore_before": (bytes.fromhex("e003192a"), bytes.fromhex("20008052")),
         "restore_after": bytes.fromhex("e003192a"),        # original mov w0,w25
     },
     "lib/armeabi-v7a/libkeyflaw_guard.so": {
@@ -109,9 +109,11 @@ def patch_library(data: bytes, path: str, package: str, signer: bytes) -> bytes:
     if spec["restore_va"] is not None:
         restore_off = elf_vaddr_to_offset(data, spec["restore_va"], spec["elf_class"], spec["machine"])
         prior = data[restore_off:restore_off + 4]
-        if prior != spec["restore_before"]:
+        if prior not in spec["restore_before"]:
+            accepted = ", ".join(value.hex() for value in spec["restore_before"])
             raise ValueError(
-                f"{path}: unexpected old success-path patch at {spec['restore_va']:#x}: {prior.hex()}"
+                f"{path}: unexpected success-path instruction at {spec['restore_va']:#x}: "
+                f"{prior.hex()} (expected one of: {accepted})"
             )
         out[restore_off:restore_off + 4] = spec["restore_after"]
     return bytes(out)
