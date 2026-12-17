@@ -112,17 +112,21 @@ def patch_dex(dex_bytes: bytes) -> bytes:
         i for i, f in enumerate(dex.fields)
         if f == (ACCOUNT_POLICY, "Ljava/util/List;", "restrictedFeatures")
     )
+    # AccountPolicy.isFeatureAllowed is an instance method with .locals 2:
+    # v2=this and v3=feature String. v0/v1 are the only local registers.
+    # Keep moderation bans and the local restrictedFeatures list, but remove
+    # Telegram-linked / verificationRequired / cloud-only gating.
     is_feature_allowed_units = [
-        0x106e, banned_method, 0x0002,
-        0x000a,
-        0x0038, 0x0004,
-        0x0012,
-        0x000f,
-        0x2054, restricted_features_field,
-        0x2072, list_contains, 0x0030,
-        0x000a,
-        0x00df, 0x0100,
-        0x000f,
+        0x106e, banned_method, 0x0002,  # invoke-virtual {v2}, isBannedOrSuspended
+        0x000a,                         # move-result v0
+        0x0038, 0x0004,                # if-eqz v0, +4 -> restricted list
+        0x0012,                         # const/4 v0, 0 (banned)
+        0x000f,                         # return v0
+        0x2054, restricted_features_field,  # iget-object v0, v2, restrictedFeatures
+        0x2072, list_contains, 0x0030,      # invoke-interface {v0, v3}, List.contains
+        0x000a,                         # move-result v0
+        0x00df, 0x0100,                # xor-int/lit8 v0, v0, 1
+        0x000f,                         # return v0
     ]
     patch_code(dex, "AccountPolicy.isFeatureAllowed", ACCOUNT_POLICY, "isFeatureAllowed",
                "Z", ["Ljava/lang/String;"], is_feature_allowed_units)
@@ -141,16 +145,18 @@ def patch_dex(dex_bytes: bytes) -> bytes:
         i for i, m in enumerate(dex.methods)
         if m == (ACCOUNT_POLICY, "isFeatureAllowed", "Z", ["Ljava/lang/String;"])
     )
+    # This is static with .locals 1: v0 is local and v1 is the String p0.
+    # All boolean results must stay in v0; v1 must remain the String argument.
     manager_is_feature_units = [
-        0x0062, instance_field,
-        0x0038, 0x000b,
-        0x0054, current_policy_field,
-        0x0038, 0x0007,
-        0x206e, policy_is_feature_allowed, 0x0010,
-        0x010a,
-        0x010f,
-        0x1012,
-        0x010f,
+        0x0062, instance_field,       # sget-object v0, instance
+        0x0038, 0x000b,              # if-eqz v0, +11 -> allow when no manager
+        0x0054, current_policy_field, # iget-object v0, v0, currentPolicy
+        0x0038, 0x0007,              # if-eqz v0, +7 -> allow when no policy
+        0x206e, policy_is_feature_allowed, 0x0010,  # invoke-virtual {v0, v1}
+        0x000a,                       # move-result v0 (boolean)
+        0x000f,                       # return v0
+        0x1012,                       # const/4 v0, 1 (no policy -> local editor allowed)
+        0x000f,                       # return v0
     ]
     patch_code(dex, "AccountPolicyManager.isFeatureAllowed", ACCOUNT_MANAGER,
                "isFeatureAllowed", "Z", ["Ljava/lang/String;"], manager_is_feature_units)
