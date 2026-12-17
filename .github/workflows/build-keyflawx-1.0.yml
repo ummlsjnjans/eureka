@@ -156,9 +156,13 @@ jobs:
           python3 tools/test_keyflawx_172.py work/KeyflawX-1.0-patched.apk \
             --signer-sha256 "$EUREKA_CERT_SHA256"
           python3 tools/merge_keyflawx_secondary_dex.py \
-            work/KeyflawX-1.0-patched.apk work/KeyflawX-1.0-unsigned.apk \
+            work/KeyflawX-1.0-patched.apk work/KeyflawX-1.0-merged.apk \
             --d8-jar "$RUNNER_TEMP/r8lib.jar" --version-code 2
-          python3 tools/test_keyflawx_merged_dex.py work/KeyflawX-1.0-unsigned.apk
+          python3 tools/test_keyflawx_merged_dex.py work/KeyflawX-1.0-merged.apk
+          # Restore native ComposeView.setContent setup, but suppress the timed Credits dialog runnable.
+          python3 tools/repair_keyflawx_compose_content.py \
+            work/KeyflawX-1.0-merged.apk work/KeyflawX-1.0-unsigned.apk
+          python3 tools/test_keyflawx_compose_content.py work/KeyflawX-1.0-unsigned.apk
 
       - name: ZIP-align the APK, including native libraries
         run: |
@@ -185,7 +189,7 @@ jobs:
           echo "$EUREKA_SIGNING_MODE" > dist/signing-mode.txt
           cat > dist/INSTALL-NOTE.txt <<EOF
           Application ID: com.eureka.keyflawx
-          Version: 1.0 (versionCode 2)
+          Version: 1.0 (versionCode 3)
           Base: exact KeyflawX 1.7.2 universal APK
           Native .so files are 16-KiB aligned; APK signature schemes v1/v2/v3 verified.
           EOF
