@@ -69,7 +69,9 @@ def patch_dex(data: bytes) -> bytes:
     # MotionBlurLayerManager and LayerStyleManager consult this status method.
     # Return true so the stale original verification state cannot trigger its
     # delayed failure path after the startup verifier has been disabled.
-    patch_method(dex, STATUS_CHECK, "integrity status query", [0x1012, 0x000F])
+    # The original first instruction is a 31i const (three code units). Replace
+    # all three units so its high literal half is not misread as a new opcode.
+    patch_method(dex, STATUS_CHECK, "integrity status query", [0x1012, 0x000F, 0x0000])
 
     out = bytearray(dex.b)
     out[12:32] = hashlib.sha1(out[32:]).digest()
