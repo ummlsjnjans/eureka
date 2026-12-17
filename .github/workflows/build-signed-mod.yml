@@ -117,48 +117,7 @@ jobs:
           python3 tools/patch_account_verification.py input/base.apk work/base-no-account-auth.apk
           python3 tools/test_account_verification_patch.py work/base-no-account-auth.apk
 
-      - name: Stop native identity checks from closing the editor
-        run: |
-          set -euo pipefail
-          python3 tools/patch_native_startup_gate.py work/base-no-account-auth.apk work/base-startup-gate-open.apk
-          python3 tools/test_native_startup_gate.py work/base-startup-gate-open.apk
-
-      - name: Keep only the Tools toolbar addition
-        run: |
-          set -euo pipefail
-          python3 tools/patch_bottom_tools_toolbar.py work/base-startup-gate-open.apk work/base-with-tools.apk
-          python3 tools/test_bottom_tools_toolbar.py work/base-with-tools.apk
-
-      - name: Change app identity without rebuilding the application
-        run: |
-          set -euo pipefail
-          python3 tools/patch_manifest_identity.py \
-            work/base-with-tools.apk work/identity-patched.apk \
-            --new-package com.eureka.keyflawx
-          python3 tools/test_manifest_identity.py \
-            work/base-with-tools.apk work/identity-patched.apk \
-            --new-package com.eureka.keyflawx
-          echo "Application ID: com.eureka.keyflawx" > dist/app-identity.txt
-          echo "Base APK: KeyflawX 1.7.1 (source versionCode 45)" >> dist/app-identity.txt
-          echo "Output versionCode: 46" >> dist/app-identity.txt
-          echo "Account-verification, startup-gate, and Tools DEX patches are applied." >> dist/app-identity.txt
-          echo "No Apktool decode/rebuild or APK overlay is used." >> dist/app-identity.txt
-
-      - name: Recheck both requested patches in final unsigned APK
-        run: |
-          set -euo pipefail
-          python3 tools/test_account_verification_patch.py work/identity-patched.apk
-          python3 tools/test_native_startup_gate.py work/identity-patched.apk
-          python3 tools/test_bottom_tools_toolbar.py work/identity-patched.apk
-          unzip -tq work/identity-patched.apk
-
-      - name: Align APK
-        run: |
-          set -euo pipefail
-          zipalign -f -p 4 work/identity-patched.apk work/identity-aligned.apk
-          zipalign -c -v 4 work/identity-aligned.apk
-
-      - name: Sign and verify APK
+      - name: Prepare signing key and native certificate pin
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -194,11 +153,78 @@ jobs:
             exit 1
           fi
 
+          keytool -exportcert -keystore "$KS_PATH" -storepass "$KS_PASS" \
+            -alias "$ALIAS" -file "$RUNNER_TEMP/eureka-signer.der"
+          CERT_SHA256="$(openssl x509 -inform DER -in "$RUNNER_TEMP/eureka-signer.der" -noout -fingerprint -sha256 | sed 's/.*=//' | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          test "${#CERT_SHA256}" -eq 64
+
+          {
+            echo "EUREKA_KEYSTORE_PATH=$KS_PATH"
+            echo "EUREKA_KEYSTORE_PASS=$KS_PASS"
+            echo "EUREKA_KEY_PASS=$KEY_PASS"
+            echo "EUREKA_KEY_ALIAS=$ALIAS"
+            echo "EUREKA_SIGNING_MODE=$SIGNING_MODE"
+            echo "EUREKA_CERT_SHA256=$CERT_SHA256"
+          } >> "$GITHUB_ENV"
+          echo "Native signer SHA-256: $CERT_SHA256"
+          echo "$CERT_SHA256" > dist/native-signer-pin.txt
+
+      - name: Update native package and signer identity
+        run: |
+          set -euo pipefail
+          python3 tools/patch_native_identity.py \
+            work/base-no-account-auth.apk work/base-native-identity.apk \
+            --new-package com.eureka.keyflawx \
+            --signer-sha256 "$EUREKA_CERT_SHA256"
+          python3 tools/test_native_identity.py work/base-native-identity.apk \
+            --new-package com.eureka.keyflawx \
+            --signer-sha256 "$EUREKA_CERT_SHA256"
+
+      - name: Keep only the Tools toolbar addition
+        run: |
+          set -euo pipefail
+          python3 tools/patch_bottom_tools_toolbar.py work/base-native-identity.apk work/base-with-tools.apk
+          python3 tools/test_bottom_tools_toolbar.py work/base-with-tools.apk
+
+      - name: Change app identity without rebuilding the application
+        run: |
+          set -euo pipefail
+          python3 tools/patch_manifest_identity.py \
+            work/base-with-tools.apk work/identity-patched.apk \
+            --new-package com.eureka.keyflawx
+          python3 tools/test_manifest_identity.py \
+            work/base-with-tools.apk work/identity-patched.apk \
+            --new-package com.eureka.keyflawx
+          echo "Application ID: com.eureka.keyflawx" > dist/app-identity.txt
+          echo "Base APK: KeyflawX 1.7.1 (source versionCode 45)" >> dist/app-identity.txt
+          echo "Output versionCode: 46" >> dist/app-identity.txt
+          echo "Account verification removed; native package/certificate identity updated; Tools toolbar addition applied." >> dist/app-identity.txt
+          echo "No Apktool decode/rebuild or APK overlay is used." >> dist/app-identity.txt
+
+      - name: Recheck both requested patches in final unsigned APK
+        run: |
+          set -euo pipefail
+          python3 tools/test_account_verification_patch.py work/identity-patched.apk
+          python3 tools/test_native_identity.py work/identity-patched.apk \
+            --new-package com.eureka.keyflawx \
+            --signer-sha256 "$EUREKA_CERT_SHA256"
+          python3 tools/test_bottom_tools_toolbar.py work/identity-patched.apk
+          unzip -tq work/identity-patched.apk
+
+      - name: Align APK
+        run: |
+          set -euo pipefail
+          zipalign -f -p 4 work/identity-patched.apk work/identity-aligned.apk
+          zipalign -c -v 4 work/identity-aligned.apk
+
+      - name: Sign and verify APK
+        run: |
+          set -euo pipefail
           apksigner sign \
-            --ks "$KS_PATH" \
-            --ks-key-alias "$ALIAS" \
-            --ks-pass "pass:$KS_PASS" \
-            --key-pass "pass:$KEY_PASS" \
+            --ks "$EUREKA_KEYSTORE_PATH" \
+            --ks-key-alias "$EUREKA_KEY_ALIAS" \
+            --ks-pass "pass:$EUREKA_KEYSTORE_PASS" \
+            --key-pass "pass:$EUREKA_KEY_PASS" \
             --v1-signing-enabled true \
             --v2-signing-enabled true \
             --v3-signing-enabled true \
@@ -208,8 +234,8 @@ jobs:
           zipalign -c -v 4 dist/KeyflawX-mod-signed.apk
           apksigner verify --verbose --print-certs dist/KeyflawX-mod-signed.apk | tee dist/signature-verification.txt
           sha256sum dist/KeyflawX-mod-signed.apk | tee dist/mod-apk-sha256.txt
-          echo "$SIGNING_MODE" > dist/signing-mode.txt
-          if [ "$SIGNING_MODE" = "temporary-test" ]; then
+          echo "$EUREKA_SIGNING_MODE" > dist/signing-mode.txt
+          if [ "$EUREKA_SIGNING_MODE" = "temporary-test" ]; then
             cat > dist/INSTALL-NOTE.txt <<'EOF'
           This build uses the separate package ID com.eureka.keyflawx, so it
           does not replace the original com.alluka.keyflawx installation.
