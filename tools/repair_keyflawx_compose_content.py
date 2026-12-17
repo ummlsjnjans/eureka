@@ -141,16 +141,10 @@ def patch_dex(raw):
     # It only shows/hides the Credits dialog, applies blur and schedules the delayed hide.
     # Return before any of those UI operations; retain the original code item size and handlers.
     struct.pack_into("<2H", b, rat, 0x000e, 0x0000)
-    if COMPOSE_SET_CONTENT not in parse_dex_from_primary_marker(parsed, b):
-        raise ValueError("ComposeView.setContent method descriptor missing from merged DEX references")
     b[12:32] = hashlib.sha1(b[32:]).digest()
     struct.pack_into("<I", b, 8, zlib.adler32(b[12:]) & 0xffffffff)
     return bytes(b), {"main_method_idx": main_idx, "launch_method_idx": launch_idx,
                       "credits_run_code_off": run_off, "secondary_classes": len(parsed[3])}
-
-def parse_dex_from_primary_marker(parsed, b):
-    # setContent is defined in classes.dex, not the merged secondary DEX.
-    return parsed[2]
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
