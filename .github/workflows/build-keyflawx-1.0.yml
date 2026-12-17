@@ -136,18 +136,29 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "$CERT_SHA256" > dist/native-signer-pin.txt
 
-      - name: Patch 1.7.2 into the separate KeyflawX 1.0 app
+      - name: Download and verify pinned D8 merger
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error --retry 3 \
+            https://storage.googleapis.com/r8-releases/raw/9.4.24/r8lib.jar \
+            -o "$RUNNER_TEMP/r8lib.jar"
+          echo "6efd9dacb08001f342d95482ecc15a7b69c634bc261aeb88bbc8e6cd5837f212  $RUNNER_TEMP/r8lib.jar" | sha256sum -c -
+          java -cp "$RUNNER_TEMP/r8lib.jar" com.android.tools.r8.D8 --version
+
+      - name: Patch and merge all KeyflawX secondary DEX files
         run: |
           set -euo pipefail
           python3 tools/patch_keyflawx_172.py \
-            input/keyflawx-1.7.2-universal.apk work/KeyflawX-1.0-pre-reorder.apk \
+            input/keyflawx-1.7.2-universal.apk work/KeyflawX-1.0-patched.apk \
             --new-package com.eureka.keyflawx \
             --version-name 1.0 --version-code 1 \
             --signer-sha256 "$EUREKA_CERT_SHA256"
-          python3 tools/reorder_keyflawx_launch_dex.py \
-            work/KeyflawX-1.0-pre-reorder.apk work/KeyflawX-1.0-unsigned.apk
-          python3 tools/test_keyflawx_172.py work/KeyflawX-1.0-unsigned.apk \
+          python3 tools/test_keyflawx_172.py work/KeyflawX-1.0-patched.apk \
             --signer-sha256 "$EUREKA_CERT_SHA256"
+          python3 tools/merge_keyflawx_secondary_dex.py \
+            work/KeyflawX-1.0-patched.apk work/KeyflawX-1.0-unsigned.apk \
+            --d8-jar "$RUNNER_TEMP/r8lib.jar" --version-code 2
+          python3 tools/test_keyflawx_merged_dex.py work/KeyflawX-1.0-unsigned.apk
 
       - name: ZIP-align the APK, including native libraries
         run: |
@@ -174,7 +185,7 @@ jobs:
           echo "$EUREKA_SIGNING_MODE" > dist/signing-mode.txt
           cat > dist/INSTALL-NOTE.txt <<EOF
           Application ID: com.eureka.keyflawx
-          Version: 1.0 (versionCode 1)
+          Version: 1.0 (versionCode 2)
           Base: exact KeyflawX 1.7.2 universal APK
           Native .so files are 16-KiB aligned; APK signature schemes v1/v2/v3 verified.
           EOF
