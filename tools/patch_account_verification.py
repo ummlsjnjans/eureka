@@ -42,13 +42,28 @@ def find_method(dex: Dex, cls: str, name: str, ret: str, args: list[str]) -> tup
     raise RuntimeError(f"Could not locate method {cls}->{name}({args}){ret}")
 
 
-def patch_code(dex: Dex, label: str, cls: str, name: str, ret: str, args: list[str], units: list[int]) -> None:
+def patch_code(
+    dex: Dex, label: str, cls: str, name: str, ret: str,
+    args: list[str], units: list[int], *, clear_tail: bool = False,
+) -> None:
     _method_idx, code_off = find_method(dex, cls, name, ret, args)
-    _regs, _ins, _outs, _tries, _dbg, insns_size, insns_off, _old_units = dex.code(code_off)
+    _regs, _ins, _outs, tries, _dbg, insns_size, insns_off, _old_units = dex.code(code_off)
     if len(units) > insns_size:
         raise RuntimeError(f"Patch for {label} needs {len(units)} units but code has {insns_size}")
-    struct.pack_into("<" + "H" * len(units), dex.b, insns_off, *units)
-    print(f"patched {label}: code_off=0x{code_off:x}, {len(units)} code units")
+    if clear_tail:
+        if tries:
+            raise RuntimeError(f"Refusing to clear {label}: code item has try/catch blocks")
+        # The old tail can contain move-result instructions whose original
+        # invoke was overwritten. Replace every unused code unit with NOPs so
+        # ART cannot inspect orphaned old instructions after our early returns.
+        replacement = units + [0x0000] * (insns_size - len(units))
+        struct.pack_into("<" + "H" * insns_size, dex.b, insns_off, *replacement)
+    else:
+        struct.pack_into("<" + "H" * len(units), dex.b, insns_off, *units)
+    print(
+        f"patched {label}: code_off=0x{code_off:x}, "
+        f"{len(units)} active code units, {insns_size} total"
+    )
 
 
 def no_op(dex: Dex, label: str, cls: str, name: str, args: list[str]) -> None:
@@ -100,7 +115,7 @@ def patch_dex(dex_bytes: bytes) -> bytes:
         0x0011,
     ]
     patch_code(dex, "AccountPolicy.getGateState", ACCOUNT_POLICY, "getGateState",
-               GATE_STATE, [], get_gate_state_units)
+               GATE_STATE, [], get_gate_state_units, clear_tail=True)
 
     # Preserve ban/suspension and restrictedFeatures checks. Remove checks for
     # telegramLinked, verificationRequired, and Telegram-only cloud flags.
@@ -129,7 +144,7 @@ def patch_dex(dex_bytes: bytes) -> bytes:
         0x000f,                         # return v0
     ]
     patch_code(dex, "AccountPolicy.isFeatureAllowed", ACCOUNT_POLICY, "isFeatureAllowed",
-               "Z", ["Ljava/lang/String;"], is_feature_allowed_units)
+               "Z", ["Ljava/lang/String;"], is_feature_allowed_units, clear_tail=True)
 
     # Missing policy must not block local editor operations. When a policy is
     # present, its bans and restrictedFeatures list still apply.
@@ -159,7 +174,8 @@ def patch_dex(dex_bytes: bytes) -> bytes:
         0x000f,                       # return v0
     ]
     patch_code(dex, "AccountPolicyManager.isFeatureAllowed", ACCOUNT_MANAGER,
-               "isFeatureAllowed", "Z", ["Ljava/lang/String;"], manager_is_feature_units)
+               "isFeatureAllowed", "Z", ["Ljava/lang/String;"], manager_is_feature_units,
+               clear_tail=True)
 
     # Disable forced login/sync, account-link APIs, and sign-out reset.
     no_op(dex, "AccountPolicyManager.onActivityCreate", ACCOUNT_MANAGER, "onActivityCreate", ["Landroid/app/Activity;"])
