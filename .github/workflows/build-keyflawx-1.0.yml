@@ -140,10 +140,12 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/patch_keyflawx_172.py \
-            input/keyflawx-1.7.2-universal.apk work/KeyflawX-1.0-unsigned.apk \
+            input/keyflawx-1.7.2-universal.apk work/KeyflawX-1.0-pre-reorder.apk \
             --new-package com.eureka.keyflawx \
             --version-name 1.0 --version-code 1 \
             --signer-sha256 "$EUREKA_CERT_SHA256"
+          python3 tools/reorder_keyflawx_launch_dex.py \
+            work/KeyflawX-1.0-pre-reorder.apk work/KeyflawX-1.0-unsigned.apk
           python3 tools/test_keyflawx_172.py work/KeyflawX-1.0-unsigned.apk \
             --signer-sha256 "$EUREKA_CERT_SHA256"
 
