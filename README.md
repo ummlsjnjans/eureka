@@ -13,7 +13,7 @@ This repository contains a version-locked patch and GitHub Actions build recipe 
 
 The first local 1.0 APK was not correctly ZIP-aligned. Its manifest set `android:extractNativeLibs="false"`, but several uncompressed APK entries, including both native libraries, were not aligned. Android may reject such a package during installation with a generic parsing error.
 
-The repaired local APK has SHA-256 `a5bb029c6625acbb85ccb08f5102b189fbb6b8029745649831b42e391f24e73a`. Its stored entries are 4-byte aligned and its uncompressed native libraries are 16-KiB aligned. The native certificate pins were also updated to match the new signing certificate. ZIP integrity, DEX checksums, native identity pins, and the JAR v1 signature were checked. Physical-device installation is still required to confirm the fix.
+The corrected local APK has SHA-256 `63d8d69ef0cd5ae254e63d405542999555f259ef07a479b69b29ba16f9622ca9`. Its stored entries are 4-byte aligned and its uncompressed native libraries are 16-KiB aligned. The native certificate pins were updated to match the new signing certificate. ZIP integrity, DEX checksums, native identity pins, the APK Signature Scheme v2 signature, and the whole-APK content digest were checked. The manifest has minSdk 26 and targetSdk 36; v2 is therefore used for the supported Android range. Physical-device installation is still required to confirm the fix.
 
 The repaired APK was signed with a fresh local test key. Uninstall an earlier modified `com.eureka.keyflawx` build before installing it; the original `com.alluka.keyflawx` app is unaffected. That local APK is not yet a GitHub Release asset.
 
