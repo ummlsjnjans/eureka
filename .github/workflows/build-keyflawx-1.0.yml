@@ -147,11 +147,17 @@ jobs:
           python3 tools/test_keyflawx_172.py work/KeyflawX-1.0-unsigned.apk \
             --signer-sha256 "$EUREKA_CERT_SHA256"
 
-      - name: Align and sign KeyflawX 1.0
+      - name: ZIP-align the APK, including native libraries
         run: |
           set -euo pipefail
-          zipalign -f -p 4 work/KeyflawX-1.0-unsigned.apk work/KeyflawX-1.0-aligned.apk
-          zipalign -c -v 4 work/KeyflawX-1.0-aligned.apk
+          # 4-byte alignment for stored entries; 16-KiB page alignment for .so files.
+          zipalign -f -P 16 4 work/KeyflawX-1.0-unsigned.apk work/KeyflawX-1.0-aligned.apk
+          zipalign -c -v -P 16 4 work/KeyflawX-1.0-aligned.apk
+          python3 tools/test_apk_alignment.py work/KeyflawX-1.0-aligned.apk
+
+      - name: Sign KeyflawX 1.0
+        run: |
+          set -euo pipefail
           apksigner sign \
             --ks "$EUREKA_KEYSTORE_PATH" \
             --ks-key-alias "$EUREKA_KEY_ALIAS" \
@@ -159,7 +165,8 @@ jobs:
             --key-pass "pass:$EUREKA_KEY_PASS" \
             --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
             --out dist/KeyflawX-1.0.apk work/KeyflawX-1.0-aligned.apk
-          zipalign -c -v 4 dist/KeyflawX-1.0.apk
+          zipalign -c -v -P 16 4 dist/KeyflawX-1.0.apk
+          python3 tools/test_apk_alignment.py dist/KeyflawX-1.0.apk
           apksigner verify --verbose --print-certs dist/KeyflawX-1.0.apk | tee dist/signature-verification.txt
           sha256sum dist/KeyflawX-1.0.apk | tee dist/mod-apk-sha256.txt
           echo "$EUREKA_SIGNING_MODE" > dist/signing-mode.txt
@@ -167,6 +174,7 @@ jobs:
           Application ID: com.eureka.keyflawx
           Version: 1.0 (versionCode 1)
           Base: exact KeyflawX 1.7.2 universal APK
+          Native .so files are 16-KiB aligned; APK signature schemes v1/v2/v3 verified.
           EOF
           if [ "$EUREKA_SIGNING_MODE" = "temporary-test" ]; then
             cat >> dist/INSTALL-NOTE.txt <<'EOF'
