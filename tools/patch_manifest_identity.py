@@ -241,6 +241,13 @@ def patch_manifest(data: bytes, new_package: str, class_package: str):
                 version_code = value_idx
                 found_version = True
             elif value is not None:
+                # Point the launch entry directly at the editor Activity. The
+                # old obfuscated toolbar patcher attempted this as part of a
+                # broad ZIP rewrite, which also damaged binary XML alignment.
+                if name in {"name", "targetActivity"} and value == class_package + ".MainActivity":
+                    for idx in idxs:
+                        assign(idx, "com.angkin.keyflow.MainActivity")
+                    continue
                 update = False
                 if tag in {"permission", "permission-tree", "uses-permission", "uses-permission-sdk-23", "uses-permission-sdk-m"} and name == "name":
                     update = any(value.startswith(p + ".") for p in (root_package or class_package, class_package, *identity_prefixes))
@@ -327,8 +334,8 @@ def patch_manifest(data: bytes, new_package: str, class_package: str):
         raise ValueError(f"Post-patch manifest package check failed: {packages}")
     if any(v.startswith(class_package + ".") for v in permissions + authorities):
         raise ValueError("Stale app-owned permission or provider authority remains")
-    if not any(v == class_package + ".MainActivity" for v in component_names):
-        raise ValueError("Original launch Activity class reference was not preserved")
+    if not any(v == "com.angkin.keyflow.MainActivity" for v in component_names):
+        raise ValueError("Editor MainActivity launcher reference was not installed")
     return patched, {"old_package": root_package, "new_package": new_package, "version_code": updated_version}
 
 def patch_resource_table_package(data: bytes, old_package: str, new_package: str) -> bytes:
