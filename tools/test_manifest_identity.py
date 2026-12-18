@@ -50,6 +50,19 @@ def manifest_identity(data: bytes):
         raise AssertionError("Manifest package/versionCode is missing")
     return package, version_code, permission_values, authority_values, component_names
 
+def assert_manifest_chunk_alignment(data: bytes) -> None:
+    if len(data) % 4:
+        raise AssertionError(f"AndroidManifest.xml size is not 4-byte aligned: {len(data):#x}")
+    chunks, _strings, header_size = parse_axml(data)
+    if header_size % 4:
+        raise AssertionError(f"XML header is not aligned: {header_size:#x}")
+    for typ, off, size in chunks:
+        if off % 4 or size % 4:
+            raise AssertionError(
+                f"Unaligned manifest chunk type={typ:#x} offset={off:#x} size={size:#x}"
+            )
+
+
 def resource_package_names(data: bytes) -> list[str]:
     if len(data) < 12 or r16(data, 0) != 0x0002 or r32(data, 4) != len(data):
         raise AssertionError("resources.arsc header is invalid")
@@ -95,6 +108,7 @@ def main() -> None:
         expected_manifest, report = patch_manifest(src.read("AndroidManifest.xml"), args.new_package, args.class_package)
         if out.read("AndroidManifest.xml") != expected_manifest:
             raise SystemExit("Manifest does not match the expected narrow identity transformation")
+        assert_manifest_chunk_alignment(out.read("AndroidManifest.xml"))
 
         for name in sorted(expected_names):
             if name == "AndroidManifest.xml":
@@ -134,6 +148,7 @@ def main() -> None:
     print("DIRECT IDENTITY TEST PASSED")
     print(f"- App ID: {package}")
     print(f"- Version code: {version_code}")
+    print("- Manifest XML chunk offsets/sizes are 4-byte aligned")
     print("- Manifest and resources.arsc package identities match")
     print("- App-owned custom permission and provider authorities were renamed")
     print("- Compiled component class names were preserved")
