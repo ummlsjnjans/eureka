@@ -1,50 +1,44 @@
-# KeyflawX 1.0 — empty Tools toolbar, DEX alignment repair
+# KeyflawX — real Tools category toolbar test build
 
-- Input: confirmed working `KeyflawX-1.0-gray-screen-root-fixed.apk`
-- Input SHA-256: `a82bc0df3eb493d1598e8746c41d1c861bff221f46511fdc472cb3e5c951add5`
-- Output: `KeyflawX-1.0-tools-toolbar-fixed.apk`
-- Output SHA-256: `5ab9e0fbad2ee812de3db43e29c067215b87cf56930d57ae21892afaad28741a`
-- Output size: 128,825,939 bytes
-- Package: `com.eureka.keyflawy`
-- Version name/code: `1.0` / `9`
+- Output: `KeyflawX-Tools-Category.apk`
+- APK SHA-256: `3d4b6a4100f9d7c3158e304a22a8699e60d81ea3b635c30126110f8b920a98a8`
+- APK size: 128,360,359 bytes
+- Package: `com.eureka.keytools`
+- Base: KeyflawX 1.7.1 (source versionCode 45)
+- Output versionCode: `46`
 - Launcher activity: `com.angkin.keyflow.MainActivity`
-- Signing certificate SHA-256: `777b37eba0f32ea08f193ecd74c0f7b2a5b761ebb742549f43608fdcc85feb90`
-- APK signature schemes: v2 + v3
+- Signer: temporary one-run test key
+- Signature schemes: v2 and v3
+- GitHub Actions run: https://github.com/ummlsjnjans/eureka/actions/runs/50354579283
 
 ## Feature
 
-Version 9 retains an empty **Tools** entry in the editor's top toolbar. It uses the generic Layer3D cube icon. Tapping shows a **Coming Soon** toast and does not invoke any individual tool or the Scripts picker. Both existing left/right Scripts panels remain separate and unchanged.
+Added a **Tools** category tab to the actual editor category row containing Media, 3D, Text, Solid, Adjustment, Null, Shapes, Vector and Camera. Tools has category ID 29, reuses the existing category item renderer and callback factory, and opens its own empty category page.
 
-## Crash correction
+No individual tool functions have been added. Existing left/right Scripts side panels and their contents are unchanged.
 
-Version 8's code-item insertion shifted later DEX data sections by 106 bytes (2 modulo 4), breaking alignment of later sections such as type lists and annotation sets. The final APK still contained `LF2hTx;` in `classes2.dex`, but Android reported it could not resolve the class during Mobile Ads provider startup.
+## Patch details
 
-Version 9 adds 2 bytes before the new 4-byte-aligned code item and leaves the code item at its natural 102-byte length. Total insertion is 104 bytes, preserving the alignment of all later 4-byte-aligned sections. The patcher asserts that the total delta must be divisible by four.
+The patch modifies the category-row Compose lambda `LaAnFuSNNh.invoke` in `classes.dex`. It adds a Tools item using `LsmRyB1C.ul9uLJUM`, the existing generic category renderer, and `LGn777sNFu` category ID 29. The "Tools" label is assembled in the new code item using a StringBuilder, without changing the sorted DEX string ID table.
 
-## Preserved startup and identity
+The manifest launcher is set to `com.angkin.keyflow.MainActivity`, which initializes the editor's real Compose root.
 
-- Package ID and signing certificate unchanged from working versionCode 7 and erroring versionCode 8.
-- Launcher remains `com.angkin.keyflow.MainActivity`.
-- Original Compose root remains initialized and installed before `setContentView()`.
-- Only `classes2.dex` and `AndroidManifest.xml` changed in the unsigned APK.
-- Version code increased from 8 to 9 so it can be installed over the faulty version 8 without uninstalling or clearing data.
+## Verification
 
-## Checks on final signed APK
+The GitHub Actions workflow and local final-artifact test both passed:
+- Category row method changed from 356 to 426 code units.
+- One added call to the existing category renderer.
+- Category ID 29 is encoded in the injected item.
+- The injected label characters resolve to "Tools".
+- Package ID and launcher parse from final binary manifest.
+- DEX header size, SHA-1 and Adler checksums validated.
+- APK v2 and v3 signatures verified.
+- APK alignment and ZIP integrity checks passed.
 
-- APK v2 and v3 signatures independently verified; embedded certificate matches the known working version 7/8 signer.
-- APK content digest recomputed and matches the signed digest.
-- Manifest package/version/SDK/launcher and `resources.arsc` package identity checked.
-- Tools method code, method IDs, placeholder click callback and both top-bar invoke sites checked.
-- Static DEX comparison found only the two intended method bodies changed; all other 49,709 method bodies are unchanged from version 7.
-- All 45,796 code items in `classes2.dex` parsed sequentially, ending exactly at the debug-info section.
-- Type-list, annotation-set, code-item and annotation-directory section offsets requiring 4-byte alignment all retain correct alignment.
-- `F2hTx` remains defined in the secondary DEX.
-- Compose root proof passed; all DEX code offsets/map references range-checked.
-- Both DEX SHA-1 / Adler checksums and ZIP CRC pass.
-- 135 stored ZIP entries are 4-byte aligned; 16 native libraries are 16-KiB aligned.
+The new category has not yet been physically tested on the target phone.
 
-The target phone has not yet tested version 9. Static verification is not a substitute for device-side confirmation.
+## Installation/data implications
 
-## Remote rebuild limitation
+This is a parallel test package, `com.eureka.keytools`, not an update to `com.eureka.keyflawy`. User projects/data are not migrated. It can be installed without uninstalling the existing app.
 
-The GitHub Actions workflow now includes the corrected 104-byte-aligned Tools patcher and regression tests. A clean rebuild still needs the exact Release source asset `keyflawx-1.7.2-universal.apk` with SHA-256 `3ee02a7e81a92b9cc895d2c65d08414bce2d1423d0b2f795c926084acd9cf59a`; that asset is not currently present in Releases.
+The APK was signed with a temporary test key because no persistent signing key was configured in GitHub Actions. Future test builds with a different temporary key require uninstalling `com.eureka.keytools` first. The original `com.alluka.keyflawx` package remains untouched.
