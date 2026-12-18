@@ -103,12 +103,13 @@ def check_compose_root(dex_path):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("apk",type=Path)
+    p.add_argument("--expected-version-code",type=int,default=7)
     a=p.parse_args()
     with zipfile.ZipFile(a.apk) as z:
         if z.testzip() is not None: fail("ZIP CRC failure")
         m=manifest_info(z.read("AndroidManifest.xml"))
         if (m["package"],m["versionName"],m["versionCode"],m["min"],m["target"],m["launcher"]) != (
-            PACKAGE,"1.0",7,26,31,[ACTIVITY]):
+            PACKAGE,"1.0",a.expected_version_code,26,31,[ACTIVITY]):
             fail("manifest identity/launcher/version mismatch: "+repr(m))
         if "classes.dex" not in z.namelist(): fail("primary classes.dex missing")
         tmp=a.apk.parent/".launcher-root-primary.dex"
