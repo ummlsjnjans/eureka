@@ -86,6 +86,17 @@ def check_compose_root(dex_path):
     n=u32(dex.b,header[3])
     interfaces=[dex.types[u16(dex.b,header[3]+4+j*2)] for j in range(n)]
     if "LHZG6iE9;" not in interfaces: fail("root object does not implement Compose content interface")
+    holder=next((c for c in dex.classes if c["name"]=="Luz;"),None)
+    if holder is None: fail("static Compose root holder class is missing")
+    clinit=("Luz;","<clinit>","V",[])
+    initializer=next((off for idx,access,off,kind in dex.class_methods(holder) if dex.methods[idx]==clinit),0)
+    if not initializer: fail("static Compose root initializer is missing")
+    init_code=dex.code(initializer)[-1]
+    impl_type=dex.types.index("LI5TUgJER;")
+    if not any((init_code[i]&0xff)==0x22 and init_code[i+1]==impl_type for i in range(len(init_code)-1)):
+        fail("Compose root object is not instantiated in the static initializer")
+    if not any((init_code[i]&0xff)==0x69 and init_code[i+1]==field for i in range(len(init_code)-1)):
+        fail("Compose root object is not stored in the static field")
     return {"field_id":field,"root_loads":sum((code[i]&0xff)==0x62 and code[i+1]==field for i in range(len(code)-1)),
             "setContent_calls":len(content_calls),"setContentView_calls":len(set_view)}
 
