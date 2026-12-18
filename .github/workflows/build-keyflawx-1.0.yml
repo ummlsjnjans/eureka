@@ -196,7 +196,7 @@ jobs:
           zipalign -f -P 16 4 work/KeyflawX-1.0-unsigned.apk work/KeyflawX-1.0-aligned.apk
           zipalign -c -v -P 16 4 work/KeyflawX-1.0-aligned.apk
           python3 tools/test_apk_alignment.py work/KeyflawX-1.0-aligned.apk
-          python3 tools/test_keyflawx_launcher_root.py work/KeyflawX-1.0-aligned.apk --expected-version-code 8
+          python3 tools/test_keyflawx_launcher_root.py work/KeyflawX-1.0-aligned.apk --expected-version-code 9
           python3 tools/test_keyflawx_tools_toolbar.py work/KeyflawX-1.0-aligned.apk
 
       - name: Sign KeyflawX 1.0
@@ -211,14 +211,14 @@ jobs:
             --out dist/KeyflawX-1.0.apk work/KeyflawX-1.0-aligned.apk
           zipalign -c -v -P 16 4 dist/KeyflawX-1.0.apk
           python3 tools/test_apk_alignment.py dist/KeyflawX-1.0.apk
-          python3 tools/test_keyflawx_launcher_root.py dist/KeyflawX-1.0.apk --expected-version-code 8
+          python3 tools/test_keyflawx_launcher_root.py dist/KeyflawX-1.0.apk --expected-version-code 9
           python3 tools/test_keyflawx_tools_toolbar.py dist/KeyflawX-1.0.apk
           apksigner verify --verbose --print-certs dist/KeyflawX-1.0.apk | tee dist/signature-verification.txt
           sha256sum dist/KeyflawX-1.0.apk | tee dist/mod-apk-sha256.txt
           echo "$EUREKA_SIGNING_MODE" > dist/signing-mode.txt
           cat > dist/INSTALL-NOTE.txt <<EOF
           Application ID: com.eureka.keyflawy
-          Version: 1.0 (versionCode 8)
+          Version: 1.0 (versionCode 9)
           Base: exact KeyflawX 1.7.2 universal APK
           Launcher uses com.angkin.keyflow.MainActivity with the initialized Compose root; Empty Tools toolbar entry added; tapping shows Coming Soon; no tools enabled; left/right Scripts panels unchanged; native .so files are 16-KiB aligned; APK signature schemes v1/v2/v3 verified.
           EOF
