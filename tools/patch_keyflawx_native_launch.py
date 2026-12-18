@@ -111,8 +111,16 @@ def main():
         repl={ARM64:arm64}
         for name,count in ((ARM64,1),(ARM32,2)):
             b=repl.get(name,src.read(name))
-            if b.count(OLD_CERT)!=count:raise SystemExit(f"{name}: signer pin count mismatch")
-            repl[name]=b.replace(OLD_CERT,cert)
+            old_count=b.count(OLD_CERT);new_count=b.count(cert)
+            if OLD_CERT==cert:
+                if old_count!=count:raise SystemExit(f"{name}: signer pin count mismatch")
+            elif old_count==count and new_count==0:
+                b=b.replace(OLD_CERT,cert)
+            elif new_count==count and old_count==0:
+                pass
+            else:
+                raise SystemExit(f"{name}: expected {count} pins for either old or requested signer")
+            repl[name]=b
         repl["AndroidManifest.xml"]=manifest_code(src.read("AndroidManifest.xml"),3,4)
         a.output_apk.parent.mkdir(parents=True,exist_ok=True)
         write_aligned(src,a.output_apk,repl)
