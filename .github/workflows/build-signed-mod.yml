@@ -214,6 +214,10 @@ jobs:
           # Insert Tools into the actual Media/3D/Text/Solid/Adjustment/Null/Shapes/Vector/Camera category row.
           base64 -d tools/patch_real_tools_tab.py.gz.b64 | gzip -dc > tools/patch_real_tools_tab.py
           base64 -d tools/test_real_tools_tab.py.gz.b64 | gzip -dc > tools/test_real_tools_tab.py
+          # Launcher is now patched safely by patch_manifest_identity.py; skip
+          # the old patcher's duplicate binary-manifest rewrite entirely.
+          sed -i "s/manifest=patch_launcher(zin.read('AndroidManifest.xml'))/manifest=zin.read('AndroidManifest.xml')/" tools/patch_real_tools_tab.py
+          grep -F "manifest=zin.read('AndroidManifest.xml')" tools/patch_real_tools_tab.py
           python3 tools/patch_real_tools_tab.py work/identity-patched.apk work/tools-tab-raw.apk
           python3 tools/test_real_tools_tab.py work/tools-tab-raw.apk --package com.eureka.keytools
           # The obfuscated toolbar patcher rewrites non-DEX ZIP payloads. Carry
