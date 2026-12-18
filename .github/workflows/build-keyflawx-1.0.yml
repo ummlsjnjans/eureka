@@ -162,6 +162,13 @@ jobs:
           # Restore native ComposeView.setContent setup, but suppress the timed Credits dialog runnable.
           python3 tools/repair_keyflawx_compose_content.py \
             work/KeyflawX-1.0-merged.apk work/KeyflawX-1.0-unsigned.apk
+          # Skip only native launch preflight; preserve original JNI ComposeView.setContent path.
+          python3 tools/patch_keyflawx_native_launch.py \
+            work/KeyflawX-1.0-unsigned.apk work/KeyflawX-1.0-native-patched.apk \
+            --signer-sha256 "$EUREKA_CERT_SHA256"
+          python3 tools/test_keyflawx_native_launch.py \
+            work/KeyflawX-1.0-native-patched.apk --signer-sha256 "$EUREKA_CERT_SHA256"
+          mv work/KeyflawX-1.0-native-patched.apk work/KeyflawX-1.0-unsigned.apk
 
       - name: ZIP-align APK and run final Compose startup checks
         run: |
@@ -170,7 +177,10 @@ jobs:
           zipalign -f -P 16 4 work/KeyflawX-1.0-unsigned.apk work/KeyflawX-1.0-aligned.apk
           zipalign -c -v -P 16 4 work/KeyflawX-1.0-aligned.apk
           python3 tools/test_apk_alignment.py work/KeyflawX-1.0-aligned.apk
-          python3 tools/test_keyflawx_compose_content.py work/KeyflawX-1.0-aligned.apk
+          python3 tools/test_keyflawx_compose_content.py work/KeyflawX-1.0-aligned.apk \
+            --signer-sha256 "$EUREKA_CERT_SHA256" --expected-version-code 4
+          python3 tools/test_keyflawx_native_launch.py work/KeyflawX-1.0-aligned.apk \
+            --signer-sha256 "$EUREKA_CERT_SHA256"
 
       - name: Sign KeyflawX 1.0
         run: |
@@ -189,7 +199,7 @@ jobs:
           echo "$EUREKA_SIGNING_MODE" > dist/signing-mode.txt
           cat > dist/INSTALL-NOTE.txt <<EOF
           Application ID: com.eureka.keyflawx
-          Version: 1.0 (versionCode 3)
+          Version: 1.0 (versionCode 4)
           Base: exact KeyflawX 1.7.2 universal APK
           Native .so files are 16-KiB aligned; APK signature schemes v1/v2/v3 verified.
           EOF
