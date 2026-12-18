@@ -218,6 +218,9 @@ jobs:
           # the old patcher's duplicate binary-manifest rewrite entirely.
           sed -i "s/manifest=patch_launcher(zin.read('AndroidManifest.xml'))/manifest=zin.read('AndroidManifest.xml')/" tools/patch_real_tools_tab.py
           grep -F "manifest=zin.read('AndroidManifest.xml')" tools/patch_real_tools_tab.py
+          echo "=== BEGIN DECODED TOOLBAR PATCHER SOURCE ==="
+          cat tools/patch_real_tools_tab.py
+          echo "=== END DECODED TOOLBAR PATCHER SOURCE ==="
           python3 tools/patch_real_tools_tab.py work/identity-patched.apk work/tools-tab-raw.apk
           python3 tools/test_real_tools_tab.py work/tools-tab-raw.apk --package com.eureka.keytools
           # The obfuscated toolbar patcher rewrites non-DEX ZIP payloads. Carry
