@@ -2,6 +2,7 @@
 """Assert direct APK identity rewriting touches only the manifest and app media path."""
 from __future__ import annotations
 import argparse
+import struct
 import sys
 import zipfile
 from pathlib import Path
@@ -57,7 +58,7 @@ def resource_package_names(data: bytes) -> list[str]:
     while pos < len(data):
         if pos + 8 > len(data):
             raise AssertionError("resources.arsc chunk header is truncated")
-        typ, header_size, chunk_size = __import__("struct").unpack_from("<HHI", data, pos)
+        typ, header_size, chunk_size = struct.unpack_from("<HHI", data, pos)
         if chunk_size < header_size or pos + chunk_size > len(data):
             raise AssertionError("resources.arsc chunk size is invalid")
         if typ == 0x0200:
