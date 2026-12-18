@@ -1,3 +1,21 @@
+# Latest Android 12 clean-install candidate (local artifact)
+
+This candidate supersedes the earlier `com.eureka.keyflawx` files that were repeatedly rejected by the phone's installer.
+
+- APK filename: `KeyflawX-1.0-android12-clean.apk`
+- SHA-256: `cbcd82d7ff24608a383384d68a36f6030eb77825ecb97692c46c310ea4a2fd80`
+- Manifest application ID: `com.eureka.keyflawz` (new, separate package ID)
+- Display version: `1.0` (versionCode `5`)
+- SDK: min 26, target 31
+- Signing: JAR/v1 only, standard `jarsigner` signature; no hand-built APK v2 block
+- Certificate SHA-256: `5158a047915ea6eccff579335d3a5fd0e5b49b13f3ad95eb96843f31daf4bf84`
+
+The new ID avoids a signature/update conflict with earlier `com.eureka.keyflawx` attempts. The app's compiled component/resource namespace remains `com.alluka.keyflawx`; only the manifest application ID and matching native package pins use `com.eureka.keyflawz`. The candidate was checked for JAR/v1 signature validity, manifest identity and SDK levels, ZIP CRC/duplicate entries, DEX checksums, native package/signer pins, native launch branch, stored-entry alignment, and 16-KiB alignment/uncompressed status for all native libraries.
+
+**Not physically tested:** these checks do not prove that Android Package Manager on the user's Xiaomi device accepts the package. The current GitHub Actions workflow below still builds the older `com.eureka.keyflawx` v1/v2/v3 variant; the `com.eureka.keyflawz` v1-only candidate is currently a local artifact, not yet a reproducible CI output. `tools/test_keyflawx_android12_clean.py` records regression checks for this candidate.
+
+---
+
 # Eureka — KeyflawX 1.0 modification workspace
 
 This repository contains a version-locked APK patch and GitHub Actions build recipe for the separate **KeyflawX 1.0** app, based on the user-provided KeyflawX 1.7.2 universal APK. It is an incremental APK modification workspace, not the original application's source project.
