@@ -216,14 +216,20 @@ def main() -> None:
         bad = check.testzip()
         if bad:
             fail(f"Output APK ZIP CRC failed at {bad}")
-        dex_name, _old, _new = repaired[0]
-        _fixed, old_outs, new_outs = repair_dex(check.read(dex_name))
-        if new_outs < REQUIRED_OUTS:
+        dex_name, original_outs, repaired_outs = repaired[0]
+        final_dex = check.read(dex_name)
+        final_code_off, _ = find_target_code_item(final_dex)
+        verified_outs = struct.unpack_from("<H", final_dex, final_code_off + 4)[0]
+        if verified_outs < REQUIRED_OUTS or verified_outs != repaired_outs:
             fail("Final APK still has an invalid target method outs_size")
+        if hashlib.sha1(final_dex[32:]).digest() != final_dex[12:32]:
+            fail("Final DEX SHA-1 signature check failed")
+        if (zlib.adler32(final_dex[12:]) & 0xFFFFFFFF) != read_u32(final_dex, 8):
+            fail("Final DEX Adler-32 checksum check failed")
     print("DEX OUTS_SIZE REPAIR PASSED")
     print(f"Target: {TARGET_CLASS}->{TARGET_METHOD}(Object,Object)")
-    print(f"Method outs_size: {old_outs} -> {new_outs}")
-    print("DEX SHA-1 and Adler-32 checks passed")
+    print(f"Method outs_size: {original_outs} -> {repaired_outs}")
+    print("Final APK DEX SHA-1 and Adler-32 checks passed")
 
 
 if __name__ == "__main__":
