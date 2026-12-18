@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Patch APK application identity without decoding/reassembling the app.
 
-Updates the binary AndroidManifest.xml application ID, app-owned provider
-permissions/authorities, and versionCode while preserving component class names.
-Also isolates the legacy Android/media directory string in DEX when present.
-The package name must be the same UTF-16 length as the original compiled class
-namespace so the one DEX path string can be safely replaced in place.
+Updates both the binary AndroidManifest.xml and resources.arsc package names,
+app-owned provider permissions/authorities, and versionCode while preserving
+component class names. Also isolates the legacy Android/media directory string
+in DEX when present. The package name must be the same length as the original
+compiled class namespace so the one DEX path string can be safely replaced.
 """
 from __future__ import annotations
 import argparse
@@ -309,6 +309,38 @@ def patch_manifest(data: bytes, new_package: str, class_package: str):
         raise ValueError("Original launch Activity class reference was not preserved")
     return patched, {"old_package": root_package, "new_package": new_package, "version_code": updated_version}
 
+def patch_resource_table_package(data: bytes, old_package: str, new_package: str) -> bytes:
+    """Keep the ResTable_package name synchronized with AndroidManifest.xml."""
+    if len(data) < 12 or r16(data, 0) != 0x0002:
+        raise ValueError("resources.arsc is not a resource table")
+    if r32(data, 4) != len(data):
+        raise ValueError("resources.arsc table size mismatch")
+    encoded = new_package.encode("utf-16le", "surrogatepass")
+    if len(encoded) > 256:
+        raise ValueError("New package name exceeds the ResTable_package name field")
+    out = bytearray(data)
+    pos = r16(data, 2)
+    hits = 0
+    while pos < len(data):
+        if pos + 8 > len(data):
+            raise ValueError(f"Truncated resources.arsc chunk at {pos}")
+        typ, header_size, chunk_size = struct.unpack_from("<HHI", data, pos)
+        if chunk_size < header_size or pos + chunk_size > len(data):
+            raise ValueError(f"Invalid resources.arsc chunk at {pos}")
+        if typ == 0x0200:
+            if header_size < 0x120:
+                raise ValueError("ResTable_package header is too small")
+            old = data[pos + 12:pos + 12 + 256].decode("utf-16le", "replace").split(chr(0), 1)[0]
+            if old != old_package:
+                raise ValueError(f"Unexpected resource package name: {old!r}")
+            out[pos + 12:pos + 12 + 256] = encoded + bytes(256 - len(encoded))
+            hits += 1
+        pos += chunk_size
+    if pos != len(data) or hits != 1:
+        raise ValueError(f"Expected one ResTable_package chunk, found {hits}")
+    return bytes(out)
+
+
 def patch_dex_media_path(data: bytes, class_package: str, new_package: str):
     if data[:4] != b"dex\n" or len(data) < 112:
         return data, 0
@@ -366,6 +398,11 @@ def main() -> None:
         if "AndroidManifest.xml" not in source.namelist():
             raise SystemExit("AndroidManifest.xml missing")
         manifest, report = patch_manifest(source.read("AndroidManifest.xml"), args.new_package, args.class_package)
+        if "resources.arsc" not in source.namelist():
+            raise SystemExit("resources.arsc is missing")
+        resources = patch_resource_table_package(
+            source.read("resources.arsc"), args.class_package, args.new_package
+        )
         removed = []
         for info in source.infolist():
             name = info.filename
@@ -374,6 +411,8 @@ def main() -> None:
                 continue
             if name == "AndroidManifest.xml":
                 content = manifest
+            elif name == "resources.arsc":
+                content = resources
             elif name.startswith("classes") and name.endswith(".dex"):
                 content, count = patch_dex_media_path(source.read(name), args.class_package, args.new_package)
                 if count:
