@@ -267,7 +267,7 @@ def patch_manifest(data: bytes, new_package: str, class_package: str):
     # but explicitly add alignment padding before appending subsequent chunks.
     if len(new_pool) % 4:
         new_pool = bytearray(new_pool)
-        new_pool.extend(b"\\0" * ((-len(new_pool)) % 4))
+        new_pool.extend(bytes((0,)) * ((-len(new_pool)) % 4))
         w32(new_pool, 4, len(new_pool))
         new_pool = bytes(new_pool)
     if len(new_pool) % 4 or r32(new_pool, 4) != len(new_pool):
