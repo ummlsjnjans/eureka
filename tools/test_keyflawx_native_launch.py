@@ -55,7 +55,14 @@ def main(path,cert):
  with zipfile.ZipFile(path) as z:
   assert z.testzip() is None,"ZIP CRC failure"
   assert {"classes.dex","classes2.dex","AndroidManifest.xml",ARM64,ARM32}<=set(z.namelist())
-  assert manifest(z.read("AndroidManifest.xml"))==("com.eureka.keyflawx",4,"1.0")
+  assert manifest(z.read("AndroidManifest.xml"))==("com.eureka.keyflawy",6,"1.0")
+  res=z.read("resources.arsc");pos=u16(res,2);resource_packages=[]
+  while pos<len(res):
+   typ,hs,size=struct.unpack_from("<HHI",res,pos)
+   assert size>=hs and pos+size<=len(res)
+   if typ==0x0200:resource_packages.append(res[pos+12:pos+12+256].decode("utf-16le","replace").split(chr(0),1)[0])
+   pos+=size
+  assert resource_packages==["com.eureka.keyflawy"],resource_packages
   arm=z.read(ARM64);off=va_file(arm,LAUNCH);ins=struct.unpack_from("<I",arm,off)[0]
   assert ins==BRANCH,hex(ins)
   rel=((ins&0x03ffffff)^0x02000000)-0x02000000
