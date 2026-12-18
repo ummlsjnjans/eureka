@@ -5,7 +5,7 @@ import argparse, hashlib, struct, zipfile, zlib
 from pathlib import Path
 
 BASE_CLASSES2_SHA256 = "4a820f2a0678e07cbe5f0a1894783942b61234868279c7c8546c40bf94b4f9ac"
-PACKAGE = "com.eureka.keyflawx"
+PACKAGE = "com.eureka.keyflawy"
 MAIN = ("Lcom/alluka/keyflawx/MainActivity;", "onCreate", "V", ["Landroid/os/Bundle;"])
 LAUNCH = ("Lcom/alluka/keyflawx/ui/CreditsBridge;", "launch", "Z",
           ["Landroid/app/Activity;", "Ljava/lang/Object;", "Ljava/lang/Object;"])
