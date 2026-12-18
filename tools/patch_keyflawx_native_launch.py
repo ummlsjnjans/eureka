@@ -121,10 +121,10 @@ def main():
             else:
                 raise SystemExit(f"{name}: expected {count} pins for either old or requested signer")
             repl[name]=b
-        repl["AndroidManifest.xml"]=manifest_code(src.read("AndroidManifest.xml"),3,4)
+        repl["AndroidManifest.xml"]=manifest_code(src.read("AndroidManifest.xml"),3,6)
         a.output_apk.parent.mkdir(parents=True,exist_ok=True)
         write_aligned(src,a.output_apk,repl)
     print(f"NATIVE LAUNCH PATCH PASSED: VA 0x{LAUNCH_VA:x} -> 0x{COMPOSE_VA:x}; file offset 0x{off:x}; B=0x{branch:08x}")
-    print("Native signer pins refreshed; versionCode=4; output is unsigned.")
+    print("Native signer pins refreshed; versionCode=6; output is unsigned.")
 
 if __name__=="__main__":main()
