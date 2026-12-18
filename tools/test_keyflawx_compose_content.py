@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse, hashlib, struct, zipfile, zlib
 from pathlib import Path
 
-PACKAGE = "com.eureka.keyflawx"
+PACKAGE = "com.eureka.keyflawy"
 MAIN = ("Lcom/alluka/keyflawx/MainActivity;", "onCreate", "V", ["Landroid/os/Bundle;"])
 LAUNCH = ("Lcom/alluka/keyflawx/ui/CreditsBridge;", "launch", "Z", ["Landroid/app/Activity;", "Ljava/lang/Object;", "Ljava/lang/Object;"])
 RUN = ("Lcom/alluka/keyflawx/ui/CreditsBridge;", "run", "V", [])
