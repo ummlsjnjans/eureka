@@ -150,7 +150,7 @@ jobs:
           set -euo pipefail
           python3 tools/patch_keyflawx_172.py \
             input/keyflawx-1.7.2-universal.apk work/KeyflawX-1.0-patched.apk \
-            --new-package com.eureka.keyflawx \
+            --new-package com.eureka.keyflawy \
             --version-name 1.0 --version-code 1 \
             --signer-sha256 "$EUREKA_CERT_SHA256"
           python3 tools/test_keyflawx_172.py work/KeyflawX-1.0-patched.apk \
@@ -178,7 +178,7 @@ jobs:
           zipalign -c -v -P 16 4 work/KeyflawX-1.0-aligned.apk
           python3 tools/test_apk_alignment.py work/KeyflawX-1.0-aligned.apk
           python3 tools/test_keyflawx_compose_content.py work/KeyflawX-1.0-aligned.apk \
-            --signer-sha256 "$EUREKA_CERT_SHA256" --expected-version-code 4
+            --signer-sha256 "$EUREKA_CERT_SHA256" --expected-version-code 6
           python3 tools/test_keyflawx_native_launch.py work/KeyflawX-1.0-aligned.apk \
             --signer-sha256 "$EUREKA_CERT_SHA256"
 
@@ -198,15 +198,15 @@ jobs:
           sha256sum dist/KeyflawX-1.0.apk | tee dist/mod-apk-sha256.txt
           echo "$EUREKA_SIGNING_MODE" > dist/signing-mode.txt
           cat > dist/INSTALL-NOTE.txt <<EOF
-          Application ID: com.eureka.keyflawx
-          Version: 1.0 (versionCode 4)
+          Application ID: com.eureka.keyflawy
+          Version: 1.0 (versionCode 6)
           Base: exact KeyflawX 1.7.2 universal APK
           Native .so files are 16-KiB aligned; APK signature schemes v1/v2/v3 verified.
           EOF
           if [ "$EUREKA_SIGNING_MODE" = "temporary-test" ]; then
             cat >> dist/INSTALL-NOTE.txt <<'EOF'
           This workflow run used a temporary signing key. Uninstall an earlier
-          modified com.eureka.keyflawx build before installing this artifact.
+          modified com.eureka.keyflawy build before installing this artifact.
           The original com.alluka.keyflawx installation is unaffected.
           Configure the four repository signing secrets for repeatable updates.
           EOF
