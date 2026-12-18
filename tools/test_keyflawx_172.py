@@ -15,7 +15,7 @@ from dexlite import Dex  # noqa: E402
 from patch_manifest_identity import parse_axml, r16, r32  # noqa: E402
 
 EXPECTED_LAUNCHER_DEX_SHA256 = "b8c97851c615f84519c1a19bff1dc52e3f01b0cbb3c3dd549da3155fb24ece0f"
-PACKAGE = "com.eureka.keyflawx"
+PACKAGE = "com.eureka.keyflawy"
 OLD_PACKAGE = "com.alluka.keyflawx"
 GATE_STATE = "Lcom/alluka/keyflawx/auth/AccountPolicy$GateState;"
 POLICY = "Lcom/alluka/keyflawx/auth/AccountPolicy;"
@@ -65,6 +65,19 @@ def manifest_info(data: bytes):
                 component_names.append(value)
     return package, version_code, version_name, stale_identity, component_names
 
+
+def resource_package_names(data: bytes) -> list[str]:
+    require(len(data) >= 12 and struct.unpack_from("<H", data, 0)[0] == 2, "invalid resources.arsc")
+    pos = struct.unpack_from("<H", data, 2)[0]; names = []
+    while pos < len(data):
+        typ, header_size, size = struct.unpack_from("<HHI", data, pos)
+        require(size >= header_size and pos + size <= len(data), "invalid resource-table chunk")
+        if typ == 0x0200:
+            require(header_size >= 0x120, "short ResTable_package header")
+            names.append(data[pos+12:pos+12+256].decode("utf-16le", "replace").split(chr(0), 1)[0])
+        pos += size
+    require(pos == len(data), "resource-table chunk sizes do not add up")
+    return names
 
 def encoded_package(value: str, key: int) -> bytes:
     raw = value.encode("ascii")
@@ -116,6 +129,8 @@ def main() -> int:
         require(not any("1.7.2" in s for s in d.strs), "old 1.7.2 display strings remain in launcher DEX")
         package, code, version, stale, components = manifest_info(zf.read("AndroidManifest.xml"))
         require(package == PACKAGE, f"wrong app package: {package}")
+        require(resource_package_names(zf.read("resources.arsc")) == [PACKAGE],
+                "resources.arsc package name does not match AndroidManifest.xml")
         require(code == 1 and version == "1.0", f"wrong app version: {version} ({code})")
         require(not stale, f"old provider identity remains: {stale}")
         require(OLD_PACKAGE + ".MainActivity" in components, "compiled MainActivity class reference was changed")
@@ -129,7 +144,7 @@ def main() -> int:
     print("KEYFLAWX 1.0 TEST PASSED")
     print("- launcher MainActivity is in classes3.dex; exact launcher DEX fingerprint and gate bytecode verified")
     print("- preserved local restrictedFeatures check")
-    print("- package ID com.eureka.keyflawx, version 1.0 (code 1)")
+    print("- package ID com.eureka.keyflawy, version 1.0 (code 1), manifest/resource identity matched")
     print("- both native ABI package/certificate pins updated")
     print("- ZIP and DEX integrity verified")
     return 0
