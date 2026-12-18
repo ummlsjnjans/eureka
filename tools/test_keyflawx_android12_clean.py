@@ -4,11 +4,11 @@ from __future__ import annotations
 import argparse, hashlib, re, struct, subprocess, zipfile, zlib
 from pathlib import Path
 
-PACKAGE="com.eureka.keyflawz"
-SIGNER=bytes.fromhex("5158a047915ea6eccff579335d3a5fd0e5b49b13f3ad95eb96843f31daf4bf84")
+PACKAGE="com.eureka.keyflawy"
+SIGNER=bytes.fromhex("d1c378b11dec6241dfb8f7c4fa95cf388861ff4d466bd7c3e4502fb351f7448a")
 ARM64="lib/arm64-v8a/libkeyflaw_guard.so"
 ARM32="lib/armeabi-v7a/libkeyflaw_guard.so"
-OLD_PACKAGE="com.eureka.keyflawx"
+OLD_PACKAGE="com.eureka.keyflawz"
 def u16(b,o): return struct.unpack_from("<H",b,o)[0]
 def u32(b,o): return struct.unpack_from("<I",b,o)[0]
 def uleb(b,o):
@@ -68,7 +68,14 @@ def main(apk):
     with zipfile.ZipFile(apk) as z:
         assert z.testzip() is None,"ZIP CRC error"
         names=z.namelist();assert len(names)==len(set(names)),"duplicate ZIP entries"
-        assert manifest_info(z.read("AndroidManifest.xml"))==(PACKAGE,"1.0",5,26,31)
+        assert manifest_info(z.read("AndroidManifest.xml"))==(PACKAGE,"1.0",6,26,31)
+        res=z.read("resources.arsc");pos=u16(res,2);resource_packages=[]
+        while pos<len(res):
+            typ,hs,size=struct.unpack_from("<HHI",res,pos)
+            assert size>=hs and pos+size<=len(res),"resource table chunk"
+            if typ==0x0200:resource_packages.append(res[pos+12:pos+12+256].decode("utf-16le","replace").split(chr(0),1)[0])
+            pos+=size
+        assert resource_packages==[PACKAGE],"manifest/resources.arsc package mismatch"
         assert z.getinfo("resources.arsc").compress_type==zipfile.ZIP_STORED
         libs=[i for i in z.infolist() if i.filename.startswith("lib/") and i.filename.endswith(".so")]
         assert len(libs)==16 and all(i.compress_type==zipfile.ZIP_STORED for i in libs)
@@ -100,7 +107,7 @@ def main(apk):
     normalized=re.sub(r"[^0-9A-Fa-f]","",cert.split("SHA256:",1)[1].splitlines()[0]).lower()
     assert normalized==SIGNER.hex(),"v1 signer certificate mismatch"
     print("ANDROID 12 CLEAN APK TEST PASSED")
-    print("- unique application ID; versionCode 5; minSdk 26; targetSdk 31")
+    print("- unique application ID; versionCode 6; minSdk 26; targetSdk 31")
     print("- JAR/v1 signature and certificate verified; no custom v2 block")
     print("- ZIP, DEX, 16-KiB native and 4-byte resource alignment passed")
     print("- native package/signer pins and Compose continuation verified")
