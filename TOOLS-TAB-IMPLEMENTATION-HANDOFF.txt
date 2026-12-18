@@ -1,0 +1,183 @@
+KEYFLAWX / KEYFLOW - TOOLS TAB IMPLEMENTATION HANDOFF
+======================================================
+
+Purpose
+-------
+This note is for another AI/developer who will add real features inside the
+new Tools category. It describes the current patch architecture, the runtime
+callback crash that was found, and the constraints that must be preserved.
+
+Repository
+----------
+GitHub: https://github.com/ummlsjnjans/eureka
+Branch: main
+Base app: KeyflawX 1.7.1 custom APK (upstream source versionCode 45)
+Modified package: com.eureka.keytools
+Modified versionCode: 46
+
+Current feature status
+----------------------
+- The Tools item is inserted into the existing editor category row beside the
+  existing Media / 3D / Text / Solid / Adjustment / Null / Shapes / Vector /
+  Camera categories.
+- The new category is currently a placeholder. It does NOT yet contain actual
+  utility features or tools UI.
+- The tab insertion does not rebuild the app from source. It makes a narrow
+  DEX edit to the already compiled, obfuscated application.
+- Existing unrelated patches in the repository (package identity, account /
+  verification changes, native identity changes, startup-gate changes) are
+  separate. Do not remove or rewrite them while implementing Tools.
+
+Relevant files in the repository
+--------------------------------
+tools/patch_real_tools_tab.py.gz.b64
+    Compressed source of the DEX patch which inserts the category tab.
+
+tools/test_real_tools_tab.py.gz.b64
+    Static regression test for the category-row insertion.
+
+tools/isolate_keyflawx_dex_patch.py
+    Carries only classes*.dex changes from the legacy patcher's APK into the
+    clean identity-patched APK. It intentionally discards the patcher's
+    out-of-scope manifest/resource rewrites.
+
+tools/repair_compose_invoke_outs.py
+    Raises the target Compose lambda method's DEX outs_size to the 15 words
+    required by the existing invoke instruction. This fixed the prior
+    VerifyError: invalid argument count (15) exceeds outsSize (5).
+
+tools/repair_tools_callback_register.py
+    Fixes the Tools renderer's callback argument register. See root cause below.
+
+.github/workflows/build-signed-mod.yml
+    Reproducible GitHub Actions build pipeline. The APK is patched, checked,
+    aligned, signed and uploaded as a workflow artifact.
+
+Key obfuscated classes / methods
+--------------------------------
+- LaAnFuSNNh; (smali file is named aAnFuSNNh.smali) is the Compose lambda
+  containing the editor's existing category-row composition.
+- LaAnFuSNNh;->invoke(Object,Object) is the method patched to insert Tools.
+- LsmRyB1C;->ul9uLJUM(int, I5TUgJER, A9wpCYS, OeH2scV0n, String) is the common
+  category-tab renderer used by the existing tabs.
+- LOeH2scV0n; is the callback interface; it declares f6rOkeW(): Object and
+  extends LEevsR;.
+- LTdWgjhvIa; is a synthetic callback wrapper implementing OeH2scV0n. Its
+  f6rOkeW() method invokes the callback stored in its OeH2scV0n field.
+- LahYTF0COw;->ABtCvv(int, EevsR, A9wpCYS): I5TUgJER is the Compose click /
+  recomposition wrapper factory used for category items.
+- LGn777sNFu; is the existing composable lambda class used as the new category
+  model callback. The Tools placeholder currently creates it with category ID
+  29 and the existing locale provider.
+
+Runtime crash root cause and fix
+--------------------------------
+The reported crash was:
+
+  IncompatibleClassChangeError: String does not implement OeH2scV0n
+  at TdWgjhvIa.f6rOkeW(...)
+
+The injected renderer call has this argument contract:
+  arg 1: int category identifier
+  arg 2: I5TUgJER Compose callback wrapper
+  arg 3: A9wpCYS Compose composer
+  arg 4: OeH2scV0n click callback
+  arg 5: String category label
+
+The original injected DEX block sourced arg 4 from register v9. That was
+incorrect because the register allocator had reused v9 for the previous
+category's String label by the end of the existing category-row sequence.
+The synthetic TdWgjhvIa wrapper then attempted invoke-interface on that String,
+causing the crash when the Tools tab was opened/tapped.
+
+The callback still available at the insertion point is in v3. The correction
+changes the move-object/from16 instruction for renderer arg 4 from:
+
+  move-object/from16 v28, v9
+
+to:
+
+  move-object/from16 v28, v3
+
+The repair script verifies the target method signature, the exact Tools
+insertion sequence, the renderer/wrapper method IDs, the expected code-item
+shape, and the final DEX checksum/signature. It changes classes.dex only.
+Do not change this back to v9. Do not pass the Tools label String into the
+OeH2scV0n callback argument.
+
+How to add actual Tools content
+-------------------------------
+1. Treat category ID 29 as the current Tools placeholder ID. Verify this
+   against the exact base APK before changing it; obfuscated builds may differ.
+2. Find the category selection dispatch / packed-switch used by the editor's
+   content panel. The current Tools item is deliberately beyond the existing
+   category-content cases, so its panel is empty. Add an explicit case for ID
+   29 (or a deliberately chosen new stable ID) that renders the Tools screen.
+3. Keep the existing category-row renderer contract unchanged. The fourth
+   parameter to smRyB1C.ul9uLJUM is an OeH2scV0n callback, not a String or label.
+   The fifth parameter is the String label.
+4. Use existing app components, state patterns, dialogs, and navigation flows
+   as references. Do not invent Compose signatures from method names alone;
+   inspect JADX and smali call sites and their actual register types.
+5. Prefer implementing the Tools page through its content-dispatch path rather
+   than adding more instructions to the category-row method. Keep the tab row
+   patch small and stable.
+6. Add static tests for the new category dispatch and UI entry point. Verify
+   all invoke argument types, register liveness at insertion points, code-item
+   outs_size, code offsets, DEX map offsets/counts, SHA-1 and Adler-32.
+7. Re-run the full GitHub Actions workflow. A successful APK package parse,
+   ZIP check, alignment and signature are not proof that the screen works.
+   The final acceptance test must open the Tools tab on an Android device and
+   exercise its first screen and actions.
+
+Build and install cautions
+--------------------------
+- Current package ID is com.eureka.keytools; original com.alluka.keyflawx is a
+  separate installed package and should not be removed.
+- The Actions workflow currently falls back to a temporary signing key if no
+  persistent signing secrets are configured. A new build may therefore require
+  uninstalling the previous com.eureka.keytools test build before installing.
+- Keep build verification separate from physical device verification. Do not
+  claim runtime testing unless the app has actually been opened and exercised
+  on the target phone.
+- Target phone details from the supplied crash report: Xiaomi M2004J19C,
+  Android 12 / API 31, arm64-v8a, Mali-G52, 393dp width / 440 dpi.
+
+Source material
+---------------
+The repository has no original Kotlin/Java application source for the full
+app. The reference material generated by the decompile workflow is a reverse-
+engineering reference (Apktool smali and JADX output), not an editable source
+project. Always validate obfuscated descriptors against the exact APK being
+patched.
+
+Latest callback-fix build (2026-12-18)
+--------------------------------------
+GitHub Actions workflow: Build signed KeyflawX mod APK
+Run #113: https://github.com/ummlsjnjans/eureka/actions/runs/50405826304
+Commit: e153cd8a49aa7c6039939a5d5178cfe966ca4da9
+Artifact ID: 17275232233
+Artifact name: keyflawx-tools-category
+
+Callback-fix build checks passed:
+- DEX outs_size repair: 5 -> 15
+- Tools callback register repair: v9 (String) -> v3 (OeH2scV0n)
+- Tools category static regression test
+- Existing account/startup/native identity patch tests
+- Android aapt package and resource parsing
+- APK ZIP integrity and zipalign
+- APK signature verification: v2 and v3
+
+Built APK:
+Package: com.eureka.keytools
+Version name: 1.7.1
+Version code: 46
+SHA-256: 57ba2f0cc6459a7f5c9bd544b9dca32968a401678e8389a97d7198220c9ef83c
+Target invoke method: LaAnFuSNNh;->invoke(Object,Object)
+Target code_item: 32 registers, 3 incoming words, 15 outgoing words, 426 code units
+
+Important verification limitation:
+The corrected DEX was inspected locally and the APK was built, parsed, aligned,
+and signature-verified. It has NOT yet been physically opened on the target
+Xiaomi phone after this callback correction. Device confirmation is still
+required before calling the Tools tab fully runtime-verified.
