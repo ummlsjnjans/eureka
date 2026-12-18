@@ -261,6 +261,17 @@ def patch_manifest(data: bytes, new_package: str, class_package: str):
         raise ValueError(f"New package must be {len(class_package)} characters to preserve DEX string layout")
 
     new_pool = rebuild_string_pool(pool_data, replacements)
+    # Android's binary XML reader requires every ResChunk_header size and
+    # every following chunk offset to be 4-byte aligned. The original app's
+    # manifest string pool can end on a 2-byte boundary; preserve its data
+    # but explicitly add alignment padding before appending subsequent chunks.
+    if len(new_pool) % 4:
+        new_pool = bytearray(new_pool)
+        new_pool.extend(b"\\0" * ((-len(new_pool)) % 4))
+        w32(new_pool, 4, len(new_pool))
+        new_pool = bytes(new_pool)
+    if len(new_pool) % 4 or r32(new_pool, 4) != len(new_pool):
+        raise ValueError("Rebuilt manifest string-pool chunk is not 4-byte aligned")
     output = bytearray(data[:outer_header])
     updated_version = version_code + 1
     for typ, off, size in chunks:
@@ -279,6 +290,17 @@ def patch_manifest(data: bytes, new_package: str, class_package: str):
         output.extend(chunk)
     w32(output, 4, len(output))
     patched = bytes(output)
+
+    # Verify Android binary XML alignment before writing the APK.
+    if len(patched) % 4:
+        raise ValueError(f"Rebuilt AndroidManifest.xml size is not 4-byte aligned: {len(patched)}")
+    chunks_check, _strings_check, _header_check = parse_axml(patched)
+    for chunk_type, chunk_offset, chunk_size in chunks_check:
+        if chunk_offset % 4 or chunk_size % 4:
+            raise ValueError(
+                f"Unaligned binary XML chunk type={chunk_type:#x} "
+                f"offset={chunk_offset:#x} size={chunk_size:#x}"
+            )
 
     # Re-read the manifest to ensure package, permission and authority identities changed.
     chunks2, strings2, _ = parse_axml(patched)
