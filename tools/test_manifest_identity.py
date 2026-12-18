@@ -138,7 +138,8 @@ def main() -> None:
     print("- App-owned custom permission and provider authorities were renamed")
     print("- Compiled component class names were preserved")
     print("- All DEX files except the same-length media path are unchanged")
-    print("- All resources, native libraries, assets and other archive payloads are unchanged")
+    print("- Only the intended manifest, resource-table package field and media-path DEX string changed")
+    print("- All remaining resources, native libraries, assets and archive payloads are unchanged")
     print("- Stale v1 signature metadata removed before re-signing")
 
 if __name__ == "__main__":
