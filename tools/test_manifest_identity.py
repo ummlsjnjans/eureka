@@ -140,8 +140,8 @@ def main() -> None:
         stale = [v for v in permissions + authorities if args.class_package in v]
         if stale:
             raise SystemExit(f"Old app-owned permission/authority remains: {stale}")
-        if not any(v == args.class_package + ".MainActivity" for v in components):
-            raise SystemExit("Original compiled MainActivity reference was not preserved")
+        if not any(v == "com.angkin.keyflow.MainActivity" for v in components):
+            raise SystemExit("Editor MainActivity launcher reference was not installed")
         if any(is_signature_file(n) for n in out.namelist()):
             raise SystemExit("Stale original v1 signature metadata remains")
 
@@ -151,7 +151,7 @@ def main() -> None:
     print("- The final manifest and each binary-XML chunk meet Android 4-byte alignment requirements")
     print("- Manifest and resources.arsc package identities match")
     print("- App-owned custom permission and provider authorities were renamed")
-    print("- Compiled component class names were preserved")
+    print("- Manifest launcher points to com.angkin.keyflow.MainActivity")
     print("- All DEX files except the same-length media path are unchanged")
     print("- Only the intended manifest, resource-table package field and media-path DEX string changed")
     print("- All remaining resources, native libraries, assets and archive payloads are unchanged")
