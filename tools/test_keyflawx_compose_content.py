@@ -87,6 +87,20 @@ def version(data):
             elif name=="versionCode":code=value
     return package,code,vername
 
+def resource_package_names(data):
+    if len(data)<12 or u16(data,0)!=2 or u32(data,4)!=len(data):
+        raise ValueError("invalid resources.arsc")
+    pos=u16(data,2); names=[]
+    while pos<len(data):
+        typ,hs,size=struct.unpack_from("<HHI",data,pos)
+        if size<hs or pos+size>len(data):raise ValueError("invalid resource-table chunk")
+        if typ==0x0200:
+            if hs<0x120:raise ValueError("short ResTable_package header")
+            names.append(data[pos+12:pos+268].decode("utf-16le","replace").split(chr(0),1)[0])
+        pos+=size
+    if pos!=len(data):raise ValueError("resource-table size mismatch")
+    return names
+
 def require(v,msg):
     if not v:raise SystemExit("COMPOSE CONTENT TEST FAILED: "+msg)
 
@@ -116,6 +130,7 @@ def main(path, signer, expected_version_code):
         require(any(pp[1][c[0]]=="LYNwxC7nU;" for c in pp[3]),"ComposeView implementation missing from primary DEX")
         require(CONTENT in pp[2],"ComposeView.setContent JNI target missing")
         require(version(apk.read("AndroidManifest.xml"))==(PACKAGE,expected_version_code,"1.0"),"wrong app package/version")
+        require(resource_package_names(apk.read("resources.arsc"))==[PACKAGE],"manifest/resources.arsc package mismatch")
         for lib,count in (("lib/arm64-v8a/libkeyflaw_guard.so",1),("lib/armeabi-v7a/libkeyflaw_guard.so",2)):
             require(apk.read(lib).count(signer)==count,"native signer pin mismatch: "+lib)
         raw=path.read_bytes()
@@ -137,6 +152,6 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("apk",type=Path)
     parser.add_argument("--signer-sha256",required=True)
-    parser.add_argument("--expected-version-code",type=int,default=4)
+    parser.add_argument("--expected-version-code",type=int,default=6)
     args=parser.parse_args()
     main(args.apk,bytes.fromhex(args.signer_sha256),args.expected_version_code)
