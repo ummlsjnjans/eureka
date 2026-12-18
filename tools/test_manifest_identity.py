@@ -148,7 +148,7 @@ def main() -> None:
     print("DIRECT IDENTITY TEST PASSED")
     print(f"- App ID: {package}")
     print(f"- Version code: {version_code}")
-    print("- Manifest XML chunk offsets/sizes are 4-byte aligned")
+    print("- The final manifest and each binary-XML chunk meet Android 4-byte alignment requirements")
     print("- Manifest and resources.arsc package identities match")
     print("- App-owned custom permission and provider authorities were renamed")
     print("- Compiled component class names were preserved")
