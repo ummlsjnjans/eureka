@@ -134,8 +134,6 @@ def main(path, signer, expected_version_code):
     print("- ZIP integrity, resources.arsc and 4/16-KiB alignment pass")
 
 if __name__=="__main__":
-    import sys
-    if len(sys.argv)!=2:raise SystemExit("usage: test_keyflawx_compose_content.py APK")
     parser=argparse.ArgumentParser()
     parser.add_argument("apk",type=Path)
     parser.add_argument("--signer-sha256",required=True)
