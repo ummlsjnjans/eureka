@@ -218,9 +218,6 @@ jobs:
           # the old patcher's duplicate binary-manifest rewrite entirely.
           sed -i "s/manifest=patch_launcher(zin.read('AndroidManifest.xml'))/manifest=zin.read('AndroidManifest.xml')/" tools/patch_real_tools_tab.py
           grep -F "manifest=zin.read('AndroidManifest.xml')" tools/patch_real_tools_tab.py
-          echo "=== BEGIN DECODED TOOLBAR PATCHER SOURCE ==="
-          cat tools/patch_real_tools_tab.py
-          echo "=== END DECODED TOOLBAR PATCHER SOURCE ==="
           python3 tools/patch_real_tools_tab.py work/identity-patched.apk work/tools-tab-raw.apk
           python3 tools/test_real_tools_tab.py work/tools-tab-raw.apk --package com.eureka.keytools
           # The obfuscated toolbar patcher rewrites non-DEX ZIP payloads. Carry
@@ -232,6 +229,10 @@ jobs:
           python3 tools/repair_compose_invoke_outs.py \
             work/tools-tab-isolated.apk work/tools-tab-dexfixed.apk
           mv work/tools-tab-dexfixed.apk work/tools-tab-isolated.apk
+          # The fourth renderer argument is a click callback, not the previous tab label.
+          python3 tools/repair_tools_callback_register.py \
+            work/tools-tab-isolated.apk work/tools-tab-callback-fixed.apk
+          mv work/tools-tab-callback-fixed.apk work/tools-tab-isolated.apk
           python3 tools/test_real_tools_tab.py work/tools-tab-isolated.apk --package com.eureka.keytools
           aapt dump badging work/identity-patched.apk > /dev/null
           aapt dump badging work/tools-tab-isolated.apk > /dev/null
