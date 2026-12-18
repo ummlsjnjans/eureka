@@ -224,6 +224,11 @@ jobs:
           # only its verified DEX edits into the identity-patched original APK.
           python3 tools/isolate_keyflawx_dex_patch.py \
             work/identity-patched.apk work/tools-tab-raw.apk work/tools-tab-isolated.apk
+          # Restore the 15-word outgoing argument capacity of the Compose
+          # lambda whose code item the legacy DEX patcher leaves at 5.
+          python3 tools/repair_compose_invoke_outs.py \
+            work/tools-tab-isolated.apk work/tools-tab-dexfixed.apk
+          mv work/tools-tab-dexfixed.apk work/tools-tab-isolated.apk
           python3 tools/test_real_tools_tab.py work/tools-tab-isolated.apk --package com.eureka.keytools
           aapt dump badging work/identity-patched.apk > /dev/null
           aapt dump badging work/tools-tab-isolated.apk > /dev/null
