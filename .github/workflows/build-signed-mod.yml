@@ -216,6 +216,20 @@ jobs:
           base64 -d tools/test_real_tools_tab.py.gz.b64 | gzip -dc > tools/test_real_tools_tab.py
           python3 tools/patch_real_tools_tab.py work/identity-patched.apk work/tools-tab-patched.apk
           python3 tools/test_real_tools_tab.py work/tools-tab-patched.apk --package com.eureka.keytools
+          # Isolate Android binary-XML parser failures before alignment/signing.
+          python3 - <<'PY'
+          import struct, zipfile
+          for path in ("work/identity-patched.apk", "work/tools-tab-patched.apk"):
+              with zipfile.ZipFile(path) as apk:
+                  manifest = apk.read("AndroidManifest.xml")
+              declared = struct.unpack_from("<I", manifest, 4)[0]
+              print(f"{path}: manifest bytes={len(manifest):#x}, declared={declared:#x}, remainder={len(manifest)%4}")
+          with zipfile.ZipFile("work/identity-patched.apk") as first, zipfile.ZipFile("work/tools-tab-patched.apk") as second:
+              if first.read("AndroidManifest.xml") != second.read("AndroidManifest.xml"):
+                  raise SystemExit("Tools DEX patch unexpectedly changed AndroidManifest.xml")
+          PY
+          aapt dump badging work/identity-patched.apk > /dev/null
+          aapt dump badging work/tools-tab-patched.apk > /dev/null
           mv work/tools-tab-patched.apk work/identity-patched.apk
           echo "Application ID: com.eureka.keytools" > dist/app-identity.txt
           echo "Base APK: KeyflawX 1.7.1 (source versionCode 45)" >> dist/app-identity.txt
