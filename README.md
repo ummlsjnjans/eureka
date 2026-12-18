@@ -1,58 +1,57 @@
 # Eureka — KeyflawX 1.0 modification workspace
 
-## Latest Android 12 package-identity repair
+## Latest candidate: gray-screen root UI repair
 
-This local candidate supersedes the earlier files that Android rejected. The specific inconsistency found in those builds was that `AndroidManifest.xml` declared the modified application ID, while the `ResTable_package` name in `resources.arsc` still declared `com.alluka.keyflawx`. The final candidate updates both fields to the same application ID. The compiled Java class namespace `com.alluka.keyflawx` remains unchanged by design.
-
-- APK: `KeyflawX-1.0-package-identity-fixed.apk`
+- APK: `KeyflawX-1.0-gray-screen-root-fixed.apk`
 - Application ID: `com.eureka.keyflawy`
-- Display version: `1.0` (versionCode `6`)
+- Display version: `1.0` (versionCode `7`)
 - Minimum SDK: `26`; target SDK: `31`
-- Local APK SHA-256: `8b66744681f3316d1eda5b728177e4e5f2ef00a44e88413a0eef839b99fa9f06`
-- Signing certificate SHA-256: `d1c378b11dec6241dfb8f7c4fa95cf388861ff4d466bd7c3e4502fb351f7448a`
-- Signature format: standard JAR/v1 signature; no custom-built APK v2 block
+- APK SHA-256: `a82bc0df3eb493d1598e8746c41d1c861bff221f46511fdc472cb3e5c951add5`
+- Signing certificate SHA-256: `777b37eba0f32ea08f193ecd74c0f7b2a5b761ebb742549f43608fdcc85feb90`
+- Signature schemes: APK v2 + v3
 
-The package ID is new relative to the failed `com.eureka.keyflawx` and `com.eureka.keyflawz` candidates. The resource table package name, manifest package, app-owned provider authorities and dynamic-receiver permission all match `com.eureka.keyflawy`. The native encrypted package pins and signer pins were updated accordingly.
+### Actual gray-screen cause
+
+The manifest was launching `com.alluka.keyflawx.MainActivity`. That activity created a `ComposeView` but passed a null Compose-content argument into its native `CreditsBridge.launch()` setup. The native function returns when that argument is null, so `ComposeView.setContent()` is never called and the app displays an empty/gray view.
+
+The APK also contains the original editor activity, `com.angkin.keyflow.MainActivity`. Its `onCreate()` loads the initialized static Compose root (`Luz.whjgU`), which implements the app's `LHZG6iE9` Compose-content interface. It calls `ComposeView.setContent()` for both the existing-view and newly-created-view paths before calling `Activity.setContentView()`.
+
+The launcher now points to `com.angkin.keyflow.MainActivity`. The modified application ID remains `com.eureka.keyflawy`; the resource table, DEX payloads and native libraries are retained. This routes startup through the app's real editor UI rather than the empty wrapper.
+
+### Install behaviour
+
+This candidate uses the same package ID and signing certificate as the previously installed Android-12 candidate, with versionCode increased from 6 to 7. It is intended to install as an update without uninstalling that modified app. The original `com.alluka.keyflawx` installation is not changed.
 
 ### Verification status
 
-Checked on the exact final APK after signing:
+Checked on the final signed APK:
 
-- JAR/v1 signature verifies with `jarsigner`; signer fingerprint matches the native identity pins.
-- Manifest package, version code, minSdk and targetSdk were decoded and checked.
-- `resources.arsc` package name equals the manifest package.
-- ZIP CRCs pass and no duplicate ZIP entry names exist.
-- Primary and secondary DEX SHA-1 / Adler-32 checksums pass.
-- The arm64 native launch branch still reaches the original JNI Compose setup block.
-- Native package and certificate pins match the new application ID and signer.
-- All 16 native libraries are uncompressed and 16-KiB aligned.
-- Stored ZIP entries are 4-byte aligned; `resources.arsc` is uncompressed.
+- Manifest launcher is `com.angkin.keyflow.MainActivity`; package/version/SDK values are correct.
+- The launcher class and `onCreate()` method exist in primary DEX.
+- The Compose root field is loaded; its class implements `LHZG6iE9`.
+- Two `ComposeView.setContent()` calls precede `Activity.setContentView()`.
+- APK v2 and v3 signatures were independently verified with OpenSSL; the content digest was recomputed.
+- ZIP CRC, resource-table package, DEX SHA-1/Adler checksums, native signer pins, 4-byte stored-entry alignment and 16-KiB native-library alignment pass.
 
-These are static checks. Installation on the physical Xiaomi phone has not yet been verified; do not interpret them as proof that Android Package Manager accepts the APK.
-
-### Installation
-
-The new `com.eureka.keyflawy` package should install alongside the previous failed test package IDs and the original `com.alluka.keyflawx`. Do not uninstall the original app. The APK is signed with a new self-signed test certificate.
+These are static checks. The APK has not yet been launched on the user's physical phone, so runtime success is not claimed.
 
 ## GitHub Actions build
 
-The workflow is `.github/workflows/build-keyflawx-1.0.yml` and builds manually from the exact 1.7.2 universal APK. Before running, upload the original source APK as a Release asset named `keyflawx-1.7.2-universal.apk`; the workflow verifies its pinned SHA-256. The source APK is not stored in Git history. The repository currently does not include that Release asset, so a complete remote rebuild still depends on uploading it.
+The workflow is `.github/workflows/build-keyflawx-1.0.yml`. It now includes the launcher-root patch and regression test. A remote build still requires the exact source APK Release asset named `keyflawx-1.7.2-universal.apk` with the pinned SHA-256 `3ee02a7e81a92b9cc895d2c65d08414bce2d1423d0b2f795c926084acd9cf59a`. That asset is not currently present in Releases, so the full workflow cannot yet reproduce this candidate from a clean GitHub runner.
 
-The workflow now uses `com.eureka.keyflawy`, patches `resources.arsc` in the same step as the manifest identity, checks the package-name match before and after DEX merge, restores the JNI Compose setup, patches the arm64 native launch preflight, then ZIP-aligns and signs with Android `apksigner`. It verifies the APK signature after signing. CI builds use the configured signing secrets when present, otherwise a one-run test key.
+For install-over updates from CI, configure the four repository signing secrets: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD`. A one-run temporary CI key is not compatible with an already-installed build signed by a different key. Never commit keystores or passwords.
 
-For reproducible install-over updates from CI, configure `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD` as Actions secrets. Never commit the keystore or passwords.
+## Retained application work
 
-## Retained app features
-
-The patch retains the 1.7.2 Scripts system, frame-step scrubbing, Image Rotobrush assets and Time Remapping implementation. The Telegram/account-verification overlays and account-linking actions are disabled; the local `restrictedFeatures` list check remains active. The app is a modified APK, not a source rebuild of the closed-source editor.
+The modification retains the original closed-source editor payload and its existing scripts, frame-step scrubbing, image Rotobrush and time-remapping implementation. Telegram/account verification UI removal and the earlier timed Credits suppression are in the patch chain. This project patches an existing APK; it is not a source rebuild of the editor.
 
 ## Regression tests
 
-- `tools/test_keyflawx_172.py`: checks the pre-merge patch, manifest/resource package identity, account gate, preserved local feature restriction and native identity pins.
-- `tools/test_keyflawx_merged_dex.py`: checks the merged secondary DEX and manifest/resource package identity.
-- `tools/test_keyflawx_compose_content.py`: checks restored Compose JNI callsites, the native `setContent` target and package/resource identity.
-- `tools/test_keyflawx_native_launch.py`: checks the AArch64 native launch branch, signer pins, ZIP integrity and resource package identity.
-- `tools/test_keyflawx_android12_clean.py`: verifies the exact local Android 12 clean-install candidate, standard JAR/v1 signature, package/resource identity and alignment.
-- `tools/test_apk_alignment.py`: checks stored-file and native-library alignment.
+- `tools/test_keyflawx_172.py`: checks the pre-merge 1.7.2 patch and identity pins.
+- `tools/test_keyflawx_merged_dex.py`: checks the merged secondary DEX.
+- `tools/test_keyflawx_compose_content.py`: checks the legacy JNI Compose setup before switching launchers.
+- `tools/test_keyflawx_native_launch.py`: checks the AArch64 native launch path and signer pins.
+- `tools/test_keyflawx_launcher_root.py`: checks that the manifest launches the editor activity that installs a non-null Compose root.
+- `tools/test_apk_alignment.py`: checks stored-entry and native-library alignment.
 
-All tests are static packaging checks. They do not replace a real installation and launch test on the target phone.
+Static packaging tests do not replace installation and launch testing on the target phone.
