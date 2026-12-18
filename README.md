@@ -10,8 +10,8 @@ This repository contains a version-locked APK patch and GitHub Actions build rec
 - Version name: `1.0`
 - Maintenance version code: `4`
 - Base 1.7.2 APK SHA-256: `3ee02a7e81a92b9cc895d2c65d08414bce2d1423d0b2f795c926084acd9cf59a`
-- Latest local APK SHA-256: `003a5655e85d826fa9a99dc95a2c02cce8b940f54bf7abb6f779889fbc6de1d9`
-- APK signing certificate SHA-256: `c3d869308ca4c0d3f504fb936b4528efc01293b39bf9974b0ec44270ef2f7994`
+- Latest local APK SHA-256: `9df8a383124e2c85fe4a9d5761a32374b7b2b156adf4e50ea037d559e6a36e84`
+- APK signing certificate SHA-256: `82fcf0ab2a3ee141feba30189d790a4478f336689787d4e576e1854dfe973bcf`
 
 The latest test APK was built from the exact file that produced the gray-screen report. The missing step was not `setContentView`: the patch had removed both native `CreditsBridge.launch(Activity, Object, Object)` calls from `MainActivity.onCreate`. Those calls install the composable callback by invoking `LYNwxC7nU.setContent(LHZG6iE9;)` through JNI. The activity therefore attached an empty ComposeView, which appeared as a gray/blank editor.
 
@@ -19,7 +19,7 @@ The repair now restores both native launch calls with the original Activity, Com
 
 The original Mobile Ads provider declaration remains enabled. The final APK has primary `classes.dex` and merged `classes2.dex`. Stored ZIP entries are 4-byte aligned and uncompressed native libraries are 16-KiB aligned. Both native signer pins match the APK signing certificate. ZIP CRCs, DEX SHA-1/Adler32 checksums, both restored Compose setup callsites, the JNI `setContent` target, timed-dialog runnable suppression, manifest package/version, JAR/v1 signature, and native-library alignment were checked for the local APK. The local artifact is v1-signed; the GitHub Actions workflow uses `apksigner` to produce v1/v2/v3 signatures.
 
-The latest local native-launch repair uses a newly generated signing certificate. Uninstall the previous modified `com.eureka.keyflawx` app before installing it; do not uninstall the original `com.alluka.keyflawx` app. The GitHub Actions workflow signs with its configured or temporary certificate and updates the native pins to match. Physical-device startup testing is still required to confirm that the gray screen is gone.
+The first local native-launch package had a packaging regression: `jarsigner` rewrote the ZIP after alignment, shifting stored entries, and that local output no longer contained an APK Signature Scheme v2 signing block. The corrected local APK was rebuilt with both JAR/v1 and APK v2 signatures, then verified for the final content digest and final stored-entry alignment (4-byte for stored entries and 16-KiB for uncompressed native libraries). The APK v2 verifier was also cross-checked against the earlier v2-signed test artifact. Its signing certificate is new, so uninstall the previous modified `com.eureka.keyflawx` app before installing it; do not uninstall the original `com.alluka.keyflawx` app. The GitHub Actions workflow uses Android's `apksigner` after ZIP alignment and verifies the signed output. Physical-device installation and startup testing are still required.
 
 ## Changes in the 1.0 patch
 
