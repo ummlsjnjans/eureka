@@ -8,18 +8,18 @@ This repository contains a version-locked APK patch and GitHub Actions build rec
 - Android application ID: `com.eureka.keyflawx`
 - Compiled component namespace retained from the source APK: `com.alluka.keyflawx`
 - Version name: `1.0`
-- Maintenance version code: `3`
+- Maintenance version code: `4`
 - Base 1.7.2 APK SHA-256: `3ee02a7e81a92b9cc895d2c65d08414bce2d1423d0b2f795c926084acd9cf59a`
-- Latest local APK SHA-256: `de34ad0ffe2dbbd5c7e2898f885ec0e3ee885778d6e06702ec194ccff9f75896`
-- APK signing certificate SHA-256: `71db5199d4aa636a284edaafb0a1d761217d0520dd7b7ef2016385ae5e69a804`
+- Latest local APK SHA-256: `003a5655e85d826fa9a99dc95a2c02cce8b940f54bf7abb6f779889fbc6de1d9`
+- APK signing certificate SHA-256: `c3d869308ca4c0d3f504fb936b4528efc01293b39bf9974b0ec44270ef2f7994`
 
 The latest test APK was built from the exact file that produced the gray-screen report. The missing step was not `setContentView`: the patch had removed both native `CreditsBridge.launch(Activity, Object, Object)` calls from `MainActivity.onCreate`. Those calls install the composable callback by invoking `LYNwxC7nU.setContent(LHZG6iE9;)` through JNI. The activity therefore attached an empty ComposeView, which appeared as a gray/blank editor.
 
-The repair now restores both native launch calls with the original Activity, ComposeView and parent CompositionContext registers. It intentionally ignores their Boolean gate result so the activity continues into normal setup. The separate `CreditsBridge.run()` method is a dialog runnable: it shows/hides the timed Credits screen, applies blur and schedules the delayed hide. Its entry now returns immediately, while native Compose content initialization remains active. The merged-secondary-Dex repair remains in place: Google's D8 9.4.24 merger combines `classes2.dex` and `classes3.dex`, retaining all 7,057 classes, including `MainActivity` and `F2hTx`, with 56,973 method IDs. The third DEX is removed; visible version remains 1.0 and maintenance version code is now 3.
+The repair now restores both native launch calls with the original Activity, ComposeView and parent CompositionContext registers. A deeper native trace then found that `CreditsBridge.launch()` ran four preflight checks before its JNI Compose setup: package/certificate verification, APK/instrumentation integrity, account-manager activity setup, and cached gate/recovery checks. Any false result branched to the native return path before `setContent()`. The new arm64 patch changes the initial native branch at virtual address `0xc730` (ELF file offset `0x8730`) to continue at `0xc778`, where the original `FindClass`/`GetMethodID`/`setContent` flow begins. It does not replace the Compose content implementation. The native signer pins are updated for the new signing certificate in both ABI libraries. The separate `CreditsBridge.run()` method is a dialog runnable: it shows/hides the timed Credits screen, applies blur and schedules the delayed hide. Its entry now returns immediately, while native Compose content initialization remains active. The merged-secondary-Dex repair remains in place: Google's D8 9.4.24 merger combines `classes2.dex` and `classes3.dex`, retaining all 7,057 classes, including `MainActivity` and `F2hTx`, with 56,973 method IDs. The third DEX is removed; visible version remains 1.0 and maintenance version code is now 4.
 
 The original Mobile Ads provider declaration remains enabled. The final APK has primary `classes.dex` and merged `classes2.dex`. Stored ZIP entries are 4-byte aligned and uncompressed native libraries are 16-KiB aligned. Both native signer pins match the APK signing certificate. ZIP CRCs, DEX SHA-1/Adler32 checksums, both restored Compose setup callsites, the JNI `setContent` target, timed-dialog runnable suppression, manifest package/version, JAR/v1 signature, APK Signature Scheme v2 signature and v2 content digest were checked.
 
-The APK uses the same signing certificate as the preceding fixed test build, with a higher versionCode, so it should install as an update without uninstalling that build. The original `com.alluka.keyflawx` installation is unaffected. Physical-device startup testing is still required to confirm that the gray screen is gone.
+The latest local native-launch repair uses a newly generated signing certificate. Uninstall the previous modified `com.eureka.keyflawx` app before installing it; do not uninstall the original `com.alluka.keyflawx` app. The GitHub Actions workflow signs with its configured or temporary certificate and updates the native pins to match. Physical-device startup testing is still required to confirm that the gray screen is gone.
 
 ## Changes in the 1.0 patch
 
@@ -44,7 +44,7 @@ Before running it, add the exact source APK as a GitHub Release asset named:
 
 The workflow checks its SHA-256 against the pinned 1.7.2 input before patching. The source APK is not stored in ordinary Git history because it is approximately 123 MB. The repository's current Release has the 1.7.1 source asset but not yet the required 1.7.2 asset; until that is uploaded, the automated 1.7.2 build cannot complete from GitHub alone.
 
-The workflow downloads the official D8 9.4.24 merger from Google's R8 release archive and verifies its SHA-256 before merging. It runs the pre-merge account/manifest/native tests, then `tools/merge_keyflawx_secondary_dex.py` and `tools/test_keyflawx_merged_dex.py`. It then runs `tools/repair_keyflawx_compose_content.py` and `tools/test_keyflawx_compose_content.py` to restore the JNI `ComposeView.setContent` callsites while suppressing only the timed dialog runnable, before ZIP alignment and signing.
+The workflow downloads the official D8 9.4.24 merger from Google's R8 release archive and verifies its SHA-256 before merging. It runs the pre-merge account/manifest/native tests, then `tools/merge_keyflawx_secondary_dex.py` and `tools/test_keyflawx_merged_dex.py`. It then runs `tools/repair_keyflawx_compose_content.py` and `tools/test_keyflawx_compose_content.py` to restore the JNI `ComposeView.setContent` callsites while suppressing only the timed dialog runnable, before ZIP alignment and signing. The final native-launch patch skips the arm64 preflight block while retaining the actual JNI content-installation path.
 
 For repeatable install-over updates from future CI builds, configure all four Actions secrets: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD`. Never commit the keystore or passwords. With no signing secrets, the workflow uses a one-run test key; uninstall a previous modified `com.eureka.keyflawx` build before installing that temporary-key artifact.
 
@@ -58,6 +58,8 @@ The workflow uploads the APK, signature verification, signer pin, and SHA-256 re
 - `tools/test_keyflawx_merged_dex.py` verifies that MainActivity and F2hTx are together in classes2.dex, the third DEX is gone, and all DEX/manifest limits and checksums pass.
 - `tools/repair_keyflawx_compose_content.py` restores the two native Compose content setup calls and disables the dialog runnable without bypassing Compose initialization.
 - `tools/test_keyflawx_compose_content.py` checks both setup callsites, the JNI `setContent` target, dialog suppression, DEX and manifest integrity, native signer pins and ZIP alignment.
+- `tools/patch_keyflawx_native_launch.py` redirects the arm64 `CreditsBridge.launch()` preflight branch to its original Compose JNI setup block, updates both ABI signer pins, and increments the maintenance version code.
+- `tools/test_keyflawx_native_launch.py` verifies the AArch64 branch target, signer pins, package/version, ZIP integrity and stored-entry alignment.
 - `tools/test_apk_alignment.py` checks stored-file and native-library alignment.
 
 These are static packaging/build checks. They do not substitute for installing and launching the APK on a physical Android device. The source application's closed-source editing code has not been converted into a standalone project.
