@@ -2,6 +2,11 @@ name: Build signed KeyflawX mod APK
 
 on:
   push:
+    branches: [main, fix/tools-apk-package-parse]
+    paths:
+      - ".github/workflows/build-signed-mod.yml"
+      - "tools/**"
+  pull_request:
     branches: [main]
     paths:
       - ".github/workflows/build-signed-mod.yml"
@@ -255,6 +260,10 @@ jobs:
 
           zipalign -c -v 4 dist/KeyflawX-mod-signed.apk
           apksigner verify --verbose --print-certs dist/KeyflawX-mod-signed.apk | tee dist/signature-verification.txt
+          # Parse the final signed APK using Android's own build-tools parser.
+          aapt dump badging dist/KeyflawX-mod-signed.apk > dist/aapt-badging.txt
+          grep -F "package: name='com.eureka.keytools' versionCode='46'" dist/aapt-badging.txt
+          aapt dump resources dist/KeyflawX-mod-signed.apk > /dev/null
           sha256sum dist/KeyflawX-mod-signed.apk | tee dist/mod-apk-sha256.txt
           echo "$EUREKA_SIGNING_MODE" > dist/signing-mode.txt
           if [ "$EUREKA_SIGNING_MODE" = "temporary-test" ]; then

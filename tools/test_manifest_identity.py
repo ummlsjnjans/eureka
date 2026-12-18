@@ -2,13 +2,15 @@
 """Assert direct APK identity rewriting touches only the manifest and app media path."""
 from __future__ import annotations
 import argparse
+import struct
 import sys
 import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from patch_manifest_identity import (  # noqa: E402
-    CLASS_PACKAGE_DEFAULT, parse_axml, patch_dex_media_path, patch_manifest, r16, r32
+    CLASS_PACKAGE_DEFAULT, parse_axml, patch_dex_media_path, patch_manifest,
+    patch_resource_table_package, r16, r32
 )
 
 def is_signature_file(name: str) -> bool:
@@ -48,6 +50,28 @@ def manifest_identity(data: bytes):
         raise AssertionError("Manifest package/versionCode is missing")
     return package, version_code, permission_values, authority_values, component_names
 
+def resource_package_names(data: bytes) -> list[str]:
+    if len(data) < 12 or r16(data, 0) != 0x0002 or r32(data, 4) != len(data):
+        raise AssertionError("resources.arsc header is invalid")
+    names = []
+    pos = r16(data, 2)
+    while pos < len(data):
+        if pos + 8 > len(data):
+            raise AssertionError("resources.arsc chunk header is truncated")
+        typ, header_size, chunk_size = struct.unpack_from("<HHI", data, pos)
+        if chunk_size < header_size or pos + chunk_size > len(data):
+            raise AssertionError("resources.arsc chunk size is invalid")
+        if typ == 0x0200:
+            if header_size < 0x120:
+                raise AssertionError("ResTable_package header is too small")
+            name = data[pos + 12:pos + 12 + 256].decode("utf-16le", "replace").split(chr(0), 1)[0]
+            names.append(name)
+        pos += chunk_size
+    if pos != len(data):
+        raise AssertionError("resources.arsc chunks do not end at file boundary")
+    return names
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("input_apk", type=Path)
@@ -80,10 +104,21 @@ def main() -> None:
                 expected_dex, _count = patch_dex_media_path(before, args.class_package, args.new_package)
                 if after != expected_dex:
                     raise SystemExit(f"Unexpected DEX modification in {name}")
+            elif name == "resources.arsc":
+                expected_arsc = patch_resource_table_package(
+                    before, CLASS_PACKAGE_DEFAULT, args.new_package
+                )
+                if after != expected_arsc:
+                    raise SystemExit("Resource table package identity was not patched exactly")
             elif before != after:
                 raise SystemExit(f"Unexpected payload modification: {name}")
 
         package, version_code, permissions, authorities, components = manifest_identity(out.read("AndroidManifest.xml"))
+        resource_packages = resource_package_names(out.read("resources.arsc"))
+        if resource_packages != [args.new_package]:
+            raise SystemExit(
+                f"Manifest/resource package mismatch: manifest={package}, resources={resource_packages}"
+            )
         if package != args.new_package:
             raise SystemExit(f"Wrong app ID: {package}")
         if version_code != report["version_code"]:
@@ -99,6 +134,7 @@ def main() -> None:
     print("DIRECT IDENTITY TEST PASSED")
     print(f"- App ID: {package}")
     print(f"- Version code: {version_code}")
+    print("- Manifest and resources.arsc package identities match")
     print("- App-owned custom permission and provider authorities were renamed")
     print("- Compiled component class names were preserved")
     print("- All DEX files except the same-length media path are unchanged")
