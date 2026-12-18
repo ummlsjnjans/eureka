@@ -3,7 +3,7 @@
 
 This is deliberately version-locked. It edits only the identified DEX gate,
 app-version, and native package/certificate identity values, plus the binary
-Android manifest identity/version fields. It does not decode/rebuild resources.
+Android manifest identity/version fields. It updates the resource-table package identity without rebuilding resource entries.
 """
 from __future__ import annotations
 import argparse
@@ -28,7 +28,7 @@ from patch_manifest_identity import (  # noqa: E402
 
 SOURCE_APK_SHA256 = "3ee02a7e81a92b9cc895d2c65d08414bce2d1423d0b2f795c926084acd9cf59a"
 OLD_PACKAGE = "com.alluka.keyflawx"
-DEFAULT_PACKAGE = "com.eureka.keyflawx"
+DEFAULT_PACKAGE = "com.eureka.keyflawy"
 OLD_CERT_SHA256 = bytes.fromhex(
     "9c9b98b07076f8f4830433ea7da55846e26a00f994b0fe9ff889fe451128ecbe"
 )
