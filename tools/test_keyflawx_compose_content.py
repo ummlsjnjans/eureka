@@ -9,7 +9,6 @@ MAIN = ("Lcom/alluka/keyflawx/MainActivity;", "onCreate", "V", ["Landroid/os/Bun
 LAUNCH = ("Lcom/alluka/keyflawx/ui/CreditsBridge;", "launch", "Z", ["Landroid/app/Activity;", "Ljava/lang/Object;", "Ljava/lang/Object;"])
 RUN = ("Lcom/alluka/keyflawx/ui/CreditsBridge;", "run", "V", [])
 CONTENT = ("LYNwxC7nU;", "setContent", "V", ["LHZG6iE9;"])
-SIGNER = bytes.fromhex("71db5199d4aa636a284edaafb0a1d761217d0520dd7b7ef2016385ae5e69a804")
 
 def u16(b,o): return struct.unpack_from("<H",b,o)[0]
 def u32(b,o): return struct.unpack_from("<I",b,o)[0]
@@ -91,7 +90,7 @@ def version(data):
 def require(v,msg):
     if not v:raise SystemExit("COMPOSE CONTENT TEST FAILED: "+msg)
 
-def main(path):
+def main(path, signer, expected_version_code):
     with zipfile.ZipFile(path) as apk:
         require(apk.testzip() is None,"ZIP CRC failure")
         names=set(apk.namelist())
@@ -116,9 +115,9 @@ def main(path):
         pp=parse_dex(primary)
         require(any(pp[1][c[0]]=="LYNwxC7nU;" for c in pp[3]),"ComposeView implementation missing from primary DEX")
         require(CONTENT in pp[2],"ComposeView.setContent JNI target missing")
-        require(version(apk.read("AndroidManifest.xml"))==(PACKAGE,3,"1.0"),"wrong app package/version")
+        require(version(apk.read("AndroidManifest.xml"))==(PACKAGE,expected_version_code,"1.0"),"wrong app package/version")
         for lib,count in (("lib/arm64-v8a/libkeyflaw_guard.so",1),("lib/armeabi-v7a/libkeyflaw_guard.so",2)):
-            require(apk.read(lib).count(SIGNER)==count,"native signer pin mismatch: "+lib)
+            require(apk.read(lib).count(signer)==count,"native signer pin mismatch: "+lib)
         raw=path.read_bytes()
         for info in apk.infolist():
             if info.compress_type!=zipfile.ZIP_STORED:continue
@@ -137,4 +136,9 @@ def main(path):
 if __name__=="__main__":
     import sys
     if len(sys.argv)!=2:raise SystemExit("usage: test_keyflawx_compose_content.py APK")
-    main(Path(sys.argv[1]))
+    parser=argparse.ArgumentParser()
+    parser.add_argument("apk",type=Path)
+    parser.add_argument("--signer-sha256",required=True)
+    parser.add_argument("--expected-version-code",type=int,default=4)
+    args=parser.parse_args()
+    main(args.apk,bytes.fromhex(args.signer_sha256),args.expected_version_code)
