@@ -180,10 +180,10 @@ jobs:
           set -euo pipefail
           python3 tools/patch_native_identity.py \
             work/base-startup-integrity-open.apk work/base-native-identity.apk \
-            --new-package com.eureka.keyflawtools \
+            --new-package com.eureka.keytools \
             --signer-sha256 "$EUREKA_CERT_SHA256"
           python3 tools/test_native_identity.py work/base-native-identity.apk \
-            --new-package com.eureka.keyflawtools \
+            --new-package com.eureka.keytools \
             --signer-sha256 "$EUREKA_CERT_SHA256"
 
       - name: Remove native gate_verified startup requirement
@@ -191,10 +191,10 @@ jobs:
           set -euo pipefail
           python3 tools/patch_native_gate_verified.py \
             work/base-native-identity.apk work/base-native-gate-open.apk \
-            --new-package com.eureka.keyflawtools \
+            --new-package com.eureka.keytools \
             --signer-sha256 "$EUREKA_CERT_SHA256"
           python3 tools/test_native_gate_verified.py work/base-native-gate-open.apk \
-            --new-package com.eureka.keyflawtools \
+            --new-package com.eureka.keytools \
             --signer-sha256 "$EUREKA_CERT_SHA256"
 
       - name: Change app identity without rebuilding the application
@@ -202,17 +202,17 @@ jobs:
           set -euo pipefail
           python3 tools/patch_manifest_identity.py \
             work/base-native-gate-open.apk work/identity-patched.apk \
-            --new-package com.eureka.keyflawtools
+            --new-package com.eureka.keytools
           python3 tools/test_manifest_identity.py \
             work/base-native-gate-open.apk work/identity-patched.apk \
-            --new-package com.eureka.keyflawtools
+            --new-package com.eureka.keytools
           # Insert Tools into the actual Media/3D/Text/Solid/Adjustment/Null/Shapes/Vector/Camera category row.
           base64 -d tools/patch_real_tools_tab.py.gz.b64 | gzip -dc > tools/patch_real_tools_tab.py
           base64 -d tools/test_real_tools_tab.py.gz.b64 | gzip -dc > tools/test_real_tools_tab.py
           python3 tools/patch_real_tools_tab.py work/identity-patched.apk work/tools-tab-patched.apk
-          python3 tools/test_real_tools_tab.py work/tools-tab-patched.apk --package com.eureka.keyflawtools
+          python3 tools/test_real_tools_tab.py work/tools-tab-patched.apk --package com.eureka.keytools
           mv work/tools-tab-patched.apk work/identity-patched.apk
-          echo "Application ID: com.eureka.keyflawtools" > dist/app-identity.txt
+          echo "Application ID: com.eureka.keytools" > dist/app-identity.txt
           echo "Base APK: KeyflawX 1.7.1 (source versionCode 45)" >> dist/app-identity.txt
           echo "Output versionCode: 46" >> dist/app-identity.txt
           echo "Telegram/account verification removed; Java package/signer process-kill gate disabled; native package/certificate identity updated; native gate_verified helper adjusted." >> dist/app-identity.txt
@@ -225,12 +225,12 @@ jobs:
           python3 tools/test_account_verification_patch.py work/identity-patched.apk
           python3 tools/test_startup_integrity.py work/identity-patched.apk
           python3 tools/test_native_identity.py work/identity-patched.apk \
-            --new-package com.eureka.keyflawtools \
+            --new-package com.eureka.keytools \
             --signer-sha256 "$EUREKA_CERT_SHA256"
           python3 tools/test_native_gate_verified.py work/identity-patched.apk \
-            --new-package com.eureka.keyflawtools \
+            --new-package com.eureka.keytools \
             --signer-sha256 "$EUREKA_CERT_SHA256"
-          python3 tools/test_real_tools_tab.py work/identity-patched.apk --package com.eureka.keyflawtools
+          python3 tools/test_real_tools_tab.py work/identity-patched.apk --package com.eureka.keytools
           unzip -tq work/identity-patched.apk
 
       - name: Align APK
@@ -259,7 +259,7 @@ jobs:
           echo "$EUREKA_SIGNING_MODE" > dist/signing-mode.txt
           if [ "$EUREKA_SIGNING_MODE" = "temporary-test" ]; then
             cat > dist/INSTALL-NOTE.txt <<'EOF'
-          This build uses the separate package ID com.eureka.keyflawtools, so it
+          This build uses the separate package ID com.eureka.keytools, so it
           does not replace the original com.alluka.keyflawx installation. It adds a Tools tab beside Media, 3D, Text, Solid, Adjustment, Null, Shapes, Vector and Camera; the Tools page is initially empty.
           It is signed with a temporary one-run test key. For a later test
           build, uninstall this modified package first unless a persistent
