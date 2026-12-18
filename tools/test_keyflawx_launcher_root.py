@@ -35,7 +35,7 @@ def manifest_info(data):
             attrs[(namespace,name)] = val
         if tag=="manifest":
             values["package"]=attrs.get(("", "package"))
-            values["versionName"]=attrs.get(("", "versionName"))
+            values["versionName"]=attrs.get((ANDROID_NS,"versionName"),attrs.get(("", "versionName")))
             values["versionCode"]=attrs.get((ANDROID_NS,"versionCode"))
         elif tag=="uses-sdk":
             values["min"]=attrs.get((ANDROID_NS,"minSdkVersion"))
@@ -100,7 +100,6 @@ def main():
             PACKAGE,"1.0",7,26,31,[ACTIVITY]):
             fail("manifest identity/launcher/version mismatch: "+repr(m))
         if "classes.dex" not in z.namelist(): fail("primary classes.dex missing")
-        root=check_compose_root(a.apk.with_suffix(".classes.dex")) if False else None
         tmp=a.apk.parent/".launcher-root-primary.dex"
         tmp.write_bytes(z.read("classes.dex"))
         try: root=check_compose_root(tmp)
