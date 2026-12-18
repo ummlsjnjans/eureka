@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from patch_manifest_identity import parse_axml, r16, r32  # noqa: E402
 
-PACKAGE = "com.eureka.keyflawx"
+PACKAGE = "com.eureka.keyflawy"
 LAUNCHER = "Lcom/alluka/keyflawx/MainActivity;"
 ADS_PROVIDER_DEP = "LF2hTx;"
 EXPECTED_SECONDARY_CLASSES = 7057
@@ -99,6 +99,19 @@ def manifest_version(data: bytes) -> tuple[str | None, int | None, str | None]:
     return package, version_code, version
 
 
+def resource_package_names(data: bytes) -> list[str]:
+    require(len(data) >= 12 and struct.unpack_from("<H", data, 0)[0] == 2, "invalid resources.arsc")
+    pos = struct.unpack_from("<H", data, 2)[0]; names = []
+    while pos < len(data):
+        typ, header_size, size = struct.unpack_from("<HHI", data, pos)
+        require(size >= header_size and pos + size <= len(data), "invalid resource-table chunk")
+        if typ == 0x0200:
+            require(header_size >= 0x120, "short ResTable_package header")
+            names.append(data[pos+12:pos+12+256].decode("utf-16le", "replace").split(chr(0), 1)[0])
+        pos += size
+    require(pos == len(data), "resource-table chunk sizes do not add up")
+    return names
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("apk", type=Path)
@@ -123,6 +136,8 @@ def main() -> int:
         require(struct.unpack_from("<I", secondary_raw, 8)[0] == (zlib.adler32(secondary_raw[12:]) & 0xFFFFFFFF), "secondary DEX Adler-32 invalid")
         package, version_code, version_name = manifest_version(apk.read("AndroidManifest.xml"))
         require(package == PACKAGE, f"wrong package: {package}")
+        require(resource_package_names(apk.read("resources.arsc")) == [PACKAGE],
+                "resources.arsc package name does not match manifest")
         require(version_code == 2 and version_name == "1.0", f"wrong maintenance version: {version_name} ({version_code})")
         require("com.google.android.gms.ads.MobileAdsInitProvider" in apk.read("AndroidManifest.xml").decode("latin1", "ignore") or
                 any("com.google.android.gms.ads.MobileAdsInitProvider" == s for s in parse_axml(apk.read("AndroidManifest.xml"))[1]),
