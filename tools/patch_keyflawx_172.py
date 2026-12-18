@@ -226,6 +226,34 @@ def patch_account_and_ui(dex_bytes: bytes) -> bytes:
     return bytes(out)
 
 
+
+def patch_resource_table_package(data: bytes, old_package: str, new_package: str) -> bytes:
+    """Keep the ResTable_package name in resources.arsc aligned with manifest package."""
+    if len(data) < 12 or struct.unpack_from("<H", data, 0)[0] != 0x0002:
+        raise ValueError("resources.arsc is not a resource table")
+    if struct.unpack_from("<I", data, 4)[0] != len(data):
+        raise ValueError("resources.arsc table size mismatch")
+    if len(old_package.encode("utf-16le")) != len(new_package.encode("utf-16le")):
+        raise ValueError("resource package replacement must preserve UTF-16 length")
+    out = bytearray(data); pos = struct.unpack_from("<H", data, 2)[0]; hits = 0
+    while pos < len(data):
+        typ, header_size, chunk_size = struct.unpack_from("<HHI", data, pos)
+        if chunk_size < header_size or pos + chunk_size > len(data):
+            raise ValueError(f"invalid resources.arsc chunk at {pos}")
+        if typ == 0x0200:
+            if header_size < 0x120:
+                raise ValueError("ResTable_package header is too small")
+            name = data[pos + 12:pos + 12 + 256].decode("utf-16le", "replace").split(chr(0), 1)[0]
+            if name != old_package:
+                raise ValueError(f"unexpected resource package name: {name!r}")
+            encoded = new_package.encode("utf-16le")
+            out[pos + 12:pos + 12 + 256] = encoded + bytes(256 - len(encoded))
+            hits += 1
+        pos += chunk_size
+    if pos != len(data) or hits != 1:
+        raise ValueError(f"expected one resource package chunk, found {hits}")
+    return bytes(out)
+
 def encoded_package(package: str, key: int) -> bytes:
     raw = package.encode("ascii")
     return bytes(value ^ ((key + 13 * i) & 0xFF) for i, value in enumerate(raw))
@@ -334,6 +362,7 @@ def main() -> int:
         dex3 = patch_account_and_ui(src.read("classes3.dex"))
         manifest, _report = patch_manifest(src.read("AndroidManifest.xml"), args.new_package, CLASS_PACKAGE_DEFAULT)
         manifest = set_manifest_version(manifest, args.version_code, args.version_name)
+        resources = patch_resource_table_package(src.read("resources.arsc"), CLASS_PACKAGE_DEFAULT, args.new_package)
         native = {p: patch_native(src.read(p), p, args.new_package, signer) for p in LIBRARIES}
         for info in src.infolist():
             name = info.filename
@@ -341,6 +370,8 @@ def main() -> int:
                 continue
             if name == "AndroidManifest.xml":
                 payload = manifest
+            elif name == "resources.arsc":
+                payload = resources
             elif name == "classes3.dex":
                 payload = dex3
                 payload, _count = patch_dex_media_path(payload, CLASS_PACKAGE_DEFAULT, args.new_package)
@@ -358,6 +389,7 @@ def main() -> int:
     print("CreditsBridge create/resume checks disabled")
     print("Telegram/account overlays disabled; restrictedFeatures list retained")
     print("Java startup identity check disabled; native package/certificate pins updated")
+    print("resources.arsc package name updated to match AndroidManifest.xml")
     print("Wrote", args.output_apk)
     return 0
 
