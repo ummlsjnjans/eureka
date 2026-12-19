@@ -111,6 +111,8 @@ def patch_smali(smali_root: Path) -> tuple[Path, Path]:
     result_body = result_body.replace(super_result, super_result + "\n\n    " + result_hook, 1)
     base_activity = base_activity[:result_start] + result_body + base_activity[result_end:]
     base_activity_path.write_text(base_activity, encoding="utf-8")
+    if result_hook not in base_activity_path.read_text(encoding="utf-8"):
+        fail("ToolsOverlay image-picker callback was not written to tFO73nW")
 
     if new not in toolbar_path.read_text(encoding="utf-8"):
         fail("Dedicated Tools callback was not written")
@@ -246,9 +248,6 @@ def main() -> None:
                 fail("AndroidManifest.xml unexpectedly changed")
             if check.read("resources.arsc") != base.read("resources.arsc"):
                 fail("resources.arsc unexpectedly changed")
-        base_activity_path = next(smali_root.rglob("tFO73nW.smali"), None)
-        if base_activity_path is None or "ToolsOverlay;->onActivityResult(IILandroid/content/Intent;)V" not in base_activity_path.read_text(encoding="utf-8"):
-            fail("tFO73nW does not route the Tools image-picker result")
 
     print("TOOLS WORKSPACE BUILD PASSED")
     print(f"- Dedicated callback inserted in {toolbar_path.name}; it no longer reuses Camera's callback")
