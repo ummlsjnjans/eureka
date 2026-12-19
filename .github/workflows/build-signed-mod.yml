@@ -58,12 +58,11 @@ jobs:
           echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
 
       - name: Download Apktool bundle for DEX assembly
-        id: smali_tools
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          python3 - <<'PY'
+          APKTOOL_URL=$(python3 - <<'PY'
           import json, os, urllib.request
           request = urllib.request.Request(
               "https://api.github.com/repos/iBotPeaches/Apktool/releases/latest",
@@ -83,13 +82,11 @@ jobs:
           ]
           if len(assets) != 1:
               raise SystemExit(f"Expected one Apktool bundle, found {[a.get('name') for a in assets]}")
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-              out.write("apktool_url=" + assets[0]["browser_download_url"] + "\n")
-          print("Selected " + assets[0]["name"])
+          print(assets[0]["browser_download_url"])
+          print("Selected " + assets[0]["name"], file=__import__("sys").stderr)
           PY
-          curl --fail --location --silent --show-error --retry 3 \
-            "${{ steps.smali_tools.outputs.apktool_url }}" \
-            -o "$RUNNER_TEMP/apktool.jar"
+          )
+          curl --fail --location --silent --show-error --retry 3 "$APKTOOL_URL" -o "$RUNNER_TEMP/apktool.jar"
           jar tf "$RUNNER_TEMP/apktool.jar" | grep -F "org/jf/baksmali/Main.class"
           jar tf "$RUNNER_TEMP/apktool.jar" | grep -F "org/jf/smali/Main.class"
           java -cp "$RUNNER_TEMP/apktool.jar" org.jf.baksmali.Main --version
