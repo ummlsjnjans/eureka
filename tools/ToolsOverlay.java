@@ -118,10 +118,10 @@ public final class ToolsOverlay {
             "01  /  DEPTH",
             "Depth",
             "STILL IMAGE  ·  DETAILED",
-            "Depth Anything V2 Small is used for the Detailed model. It gives a stronger relative-depth map than the old detailed model; it does not measure real-world metres.",
+            "Depth Anything V2 Small is used for the Detailed model. It is a higher-capacity relative-depth model intended to improve fine structure; it does not measure real-world metres.",
             "VIDEO PREVIEW  ·  REALTIME",
             "Keep Realtime selected while editing video. The existing 256 × 256 fast model stays in place, and the editor can reuse depth when nearby frames are almost identical. Detailed depth on every frame can reduce playback speed on Mali-G52.",
-            "Open depth / cutout effects",
+            "Manage effect suites",
             new View.OnClickListener() {
                 @Override public void onClick(View view) {
                     dialog.dismiss();
@@ -169,7 +169,7 @@ public final class ToolsOverlay {
         root.addView(separator, separatorParams);
 
         TextView footer = text(activity,
-            "Opening Tools does not add a frame, create a layer or change your timeline. Rendering starts only after you apply an effect.",
+            "Your current project and timeline are left unchanged. Rendering starts only after you apply an effect.",
             10, MUTED, false);
         footer.setGravity(Gravity.CENTER);
         footer.setLineSpacing(dp(activity, 2), 1.0f);
