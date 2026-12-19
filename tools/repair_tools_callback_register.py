@@ -4,10 +4,10 @@
 The tab renderer signature is:
   (int, I5TUgJER, A9wpCYS, OeH2scV0n, String) -> void
 
-The injected Tools call originally sourced argument 4 from v9. At the insertion
-point v9 is the previous category label (String), not the callback. v3 is the
-stable OeH2scV0n callback register used by the final existing category call.
-This patch changes only the source register for v28 from v9 to v3.
+This is an intermediate verifier repair only. v9 is a String and cannot be
+passed as arg4; v3 is type-correct but is the Camera action callback. The
+subsequent tools/build_tools_workspace.py step MUST replace that temporary
+Camera callback with ToolsClickCallback.INSTANCE before the APK is packaged.
 """
 from __future__ import annotations
 
@@ -183,7 +183,7 @@ def repair_dex(raw: bytes) -> tuple[bytes, int]:
     source_word = start + expected.index(0x1C08) + 1
     if words[source_word] != 9:
         fail("The renderer callback source register is not the expected v9")
-    # v3 is the stable OeH2scV0n callback field, as used by the last base tab.
+    # Intermediate only: v3 is type-correct; final workspace builder replaces it.
     words[source_word] = 3
     struct.pack_into("<" + "H" * units, b, code_off + 16, *words)
 
@@ -235,7 +235,8 @@ def main() -> None:
             fail(f"Output ZIP CRC failed at {bad}")
         Dex(check.read("classes.dex"))
     print("TOOLS CALLBACK REPAIR PASSED")
-    print("Tools renderer callback register: v9 (String) -> v3 (OeH2scV0n)")
+    print("Intermediate callback type repair: v9 (String) -> v3 (OeH2scV0n)")
+    print("NOTE: final Tools workspace builder must replace v3 with ToolsClickCallback.INSTANCE")
     print("Changed payload: classes.dex only")
     print("DEX SHA-1, Adler-32 and APK ZIP CRC checks passed")
 
