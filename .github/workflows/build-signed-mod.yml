@@ -328,7 +328,7 @@ jobs:
           echo "Telegram/account verification removed; Java package/signer process-kill gate disabled; native package/certificate identity updated; native gate_verified helper adjusted." >> dist/app-identity.txt
           echo "Tools category opens a dedicated workspace dialog; opening it does not create a camera frame or edit the timeline." >> dist/app-identity.txt
           echo "Detailed depth: Depth Anything V2 Small LiteRT model (pinned SHA-256); Realtime preview model unchanged." >> dist/app-identity.txt
-          echo "Tools workspace: compact Effects & Plugins screen opens the existing Effect Suites manager." >> dist/app-identity.txt
+          echo "Tools workspace: Depth (Detailed DA-V2 for stills / Realtime for video), Background Remover (interactive still selection / Roto Brush video), and Relight Lite plugin download." >> dist/app-identity.txt
           echo "No Apktool decode/rebuild or APK overlay is used." >> dist/app-identity.txt
 
       - name: Recheck both requested patches in final unsigned APK
@@ -376,12 +376,21 @@ jobs:
           echo "$EUREKA_SIGNING_MODE" > dist/signing-mode.txt
           if [ "$EUREKA_SIGNING_MODE" = "temporary-test" ]; then
             cat > dist/INSTALL-NOTE.txt <<'EOF'
-          This build uses the separate package ID com.eureka.keytools, so it
-          does not replace the original com.alluka.keyflawx installation. Tools opens a separate workspace dialog and does not create a camera frame or change the timeline. Module cards are visual placeholders until individual editor actions are connected.
-          It is signed with a temporary one-run test key. For a later test
-          build, uninstall this modified package first unless a persistent
-          GitHub Actions signing key is configured. The original app is not
-          affected by uninstalling the modified package.
+          This build installs as com.eureka.keytools alongside the original
+          com.alluka.keyflawx app. It does not replace the original app.
+          Tools now has Depth, Background Remover and Relight Lite workflows.
+          For video depth preview, select Realtime; Detailed Depth Anything V2
+          is intended for stills or paused high-quality frames. Mali-G52 speed
+          has not yet been physically benchmarked.
+          Background removal uses the Interactive Segmenter for still-image
+          selection and Roto Brush tracking for video; it is not a universal
+          one-tap arbitrary-object remover.
+          Relight Lite is a separate .kfplug: use Settings > Plugins >
+          Install from file after downloading it from the project repository.
+          This APK uses a temporary one-run test signing key. If a previous
+          com.eureka.keytools test build is installed, uninstall that modified
+          package before installing this one. Never uninstall the original
+          com.alluka.keyflawx app.
           EOF
           else
             echo "Signed with the persistent repository Actions keystore." > dist/INSTALL-NOTE.txt
