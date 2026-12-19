@@ -1,183 +1,147 @@
-KEYFLAWX / KEYFLOW - TOOLS TAB IMPLEMENTATION HANDOFF
-======================================================
+KEYFLAWX / KEYFLOW — TOOLS WORKSPACE IMPLEMENTATION HANDOFF
+===============================================================
 
 Purpose
 -------
-This note is for another AI/developer who will add real features inside the
-new Tools category. It describes the current patch architecture, the runtime
-callback crash that was found, and the constraints that must be preserved.
+This note describes the current Tools-tab fix and gives another AI/developer
+a safe starting point for adding real tool functionality. Do not restart the
+project or replace the app. Continue from the existing main branch and retain
+all existing identity, startup, account, DEX and toolbar fixes.
 
 Repository
 ----------
-GitHub: https://github.com/ummlsjnjans/eureka
+https://github.com/ummlsjnjans/eureka
 Branch: main
-Base app: KeyflawX 1.7.1 custom APK (upstream source versionCode 45)
+Base app: KeyflawX 1.7.1 custom APK (upstream versionCode 45)
 Modified package: com.eureka.keytools
-Modified versionCode: 46
+Current output versionCode: 46 (the pipeline increments the original version)
+Target device: Xiaomi M2004J19C, Android 12 / API 31, arm64-v8a,
+Mali-G52, 393dp display width.
 
-Current feature status
+WHY THE PREVIOUS TOOLS TAB WAS WRONG
+------------------------------------
+The original patch inserted a Tools category row item (category ID 29) but
+did not implement a Tools content panel or a dedicated action. The tab's click
+callback was initially sourced from v9, which was a String, causing:
+
+  IncompatibleClassChangeError:
+  String does not implement interface OeH2scV0n
+
+Changing that register to v3 fixed the Java type but v3 was the existing Camera
+action callback. Consequently, tapping Tools executed Camera behavior, opened
+Move Camera / Parameters and created a camera frame. That was a semantic bug,
+not an APK parser issue.
+
+CURRENT IMPLEMENTATION
 ----------------------
-- The Tools item is inserted into the existing editor category row beside the
-  existing Media / 3D / Text / Solid / Adjustment / Null / Shapes / Vector /
-  Camera categories.
-- The new category is currently a placeholder. It does NOT yet contain actual
-  utility features or tools UI.
-- The tab insertion does not rebuild the app from source. It makes a narrow
-  DEX edit to the already compiled, obfuscated application.
-- Existing unrelated patches in the repository (package identity, account /
-  verification changes, native identity changes, startup-gate changes) are
-  separate. Do not remove or rewrite them while implementing Tools.
+The replacement implementation adds a callback independent from Camera and a
+standalone Android workspace dialog:
 
-Relevant files in the repository
---------------------------------
+1. ToolsClickCallback (default package)
+   - Implements OeH2scV0n.
+   - Has a static INSTANCE used by the Tools category item.
+   - Calls ToolsOverlay.show() and returns the app's Kotlin Unit singleton,
+     RHta768t.f6rOkeW.
+   - Must never be replaced by the Camera callback.
+
+2. com.eureka.keytools.ToolsOverlay
+   - Attaches the current MainActivity through attach(Activity).
+   - Opens its own Dialog on the UI thread.
+   - Uses normal Android views and has no calls to editor frame/layer creation
+     or timeline mutation APIs.
+   - Shows a dark workspace shell with sections for Layer & Transform,
+     Animation, Color & Visual, Timeline, Project and Export.
+   - Cards are explicitly marked MODULE SLOT. They are UI placeholders only;
+     their individual editing actions are NOT implemented yet.
+
+3. MainActivity.onCreate(Bundle)
+   - Calls ToolsOverlay.attach(this) after the superclass onCreate call.
+   - The live Activity is held through a WeakReference for safe Dialog use.
+
+4. DEX layout
+   - Existing classes.dex is reassembled after the narrow callback and Activity
+     hook edits.
+   - New helper code is compiled to classes4.dex.
+   - classes2.dex and classes3.dex are retained unchanged.
+   - AndroidManifest.xml and resources.arsc are retained unchanged.
+
+SOURCE / BUILD FILES
+-------------------
 tools/patch_real_tools_tab.py.gz.b64
-    Compressed source of the DEX patch which inserts the category tab.
-
-tools/test_real_tools_tab.py.gz.b64
-    Static regression test for the category-row insertion.
-
-tools/isolate_keyflawx_dex_patch.py
-    Carries only classes*.dex changes from the legacy patcher's APK into the
-    clean identity-patched APK. It intentionally discards the patcher's
-    out-of-scope manifest/resource rewrites.
+    Inserts category ID 29 and its renderer row. Does not supply a working
+    Tools screen by itself.
 
 tools/repair_compose_invoke_outs.py
-    Raises the target Compose lambda method's DEX outs_size to the 15 words
-    required by the existing invoke instruction. This fixed the prior
-    VerifyError: invalid argument count (15) exceeds outsSize (5).
+    Repairs the Compose lambda outs_size for a 15-word invoke instruction.
 
 tools/repair_tools_callback_register.py
-    Fixes the Tools renderer's callback argument register. See root cause below.
+    Intermediate verifier repair only: changes bad String register v9 to
+    type-correct v3. The v3 reference is Camera behavior and MUST be replaced
+    later by ToolsClickCallback.INSTANCE.
+
+tools/build_tools_workspace.py.gz.b64
+    Disassembles classes.dex, replaces the Tools renderer callback with
+    ToolsClickCallback.INSTANCE, attaches MainActivity to ToolsOverlay, builds
+    all helper Java classes into classes4.dex and preserves other APK payloads.
+
+tools/test_tools_workspace.py.gz.b64
+    Checks expected DEX files, Tools callback / UI strings, DEX checksums and
+    archive CRC integrity.
+
+tools/tools_workspace_sources.tar.gz.b64
+    Contains ToolsOverlay.java and ToolsClickCallback.java.
+
+tools/isolate_keyflawx_dex_patch.py
+    Isolates the toolbar patch's DEX changes from its unwanted manifest rewrite.
 
 .github/workflows/build-signed-mod.yml
-    Reproducible GitHub Actions build pipeline. The APK is patched, checked,
-    aligned, signed and uploaded as a workflow artifact.
+    Full repeatable build, verification, alignment, signing and artifact upload.
 
-Key obfuscated classes / methods
---------------------------------
-- LaAnFuSNNh; (smali file is named aAnFuSNNh.smali) is the Compose lambda
-  containing the editor's existing category-row composition.
-- LaAnFuSNNh;->invoke(Object,Object) is the method patched to insert Tools.
-- LsmRyB1C;->ul9uLJUM(int, I5TUgJER, A9wpCYS, OeH2scV0n, String) is the common
-  category-tab renderer used by the existing tabs.
-- LOeH2scV0n; is the callback interface; it declares f6rOkeW(): Object and
-  extends LEevsR;.
-- LTdWgjhvIa; is a synthetic callback wrapper implementing OeH2scV0n. Its
-  f6rOkeW() method invokes the callback stored in its OeH2scV0n field.
-- LahYTF0COw;->ABtCvv(int, EevsR, A9wpCYS): I5TUgJER is the Compose click /
-  recomposition wrapper factory used for category items.
-- LGn777sNFu; is the existing composable lambda class used as the new category
-  model callback. The Tools placeholder currently creates it with category ID
-  29 and the existing locale provider.
+SAFETY RULES FOR ADDING REAL TOOLS
+----------------------------------
+- Never reuse the Camera click callback, Camera action handler, or Camera
+  category model for Tools.
+- Opening Tools must not create, select, duplicate or mutate a layer/frame.
+- Keep the Tools home screen separate from the editor canvas/timeline.
+- When adding an actual module, inspect the real model/controller methods,
+  their DEX signatures, register types and Compose state flow first. Do not
+  guess an obfuscated method signature from its name.
+- Make mutations only after a user explicitly presses a module action.
+- Add a close/back path and preserve current project selection/state.
+- Avoid adding new editor dependencies or rebuilding all app resources.
+- Keep the callback return type as Object and return RHta768t.f6rOkeW.
+- Keep the category renderer method contract:
+  (int, I5TUgJER, A9wpCYS, OeH2scV0n, String) -> void
+  Arg 4 is OeH2scV0n; arg 5 is the category label String.
+- Test API 31 compatibility, not just compile success.
 
-Runtime crash root cause and fix
---------------------------------
-The reported crash was:
+VALIDATION / ACCEPTANCE
+-----------------------
+Build checks must include:
+- DEX parsing / assembly and class verification.
+- Verify ToolsClickCallback is used at the Tools row, not the Camera callback.
+- Verify ToolsOverlay and its listener/inner classes are packaged.
+- Verify MainActivity.attach(Activity) integration.
+- Verify no editor frame/layer API is called while merely opening Tools.
+- DEX SHA-1 and Adler-32 checks; APK ZIP CRC checks.
+- Android aapt badging/resources parsing, zipalign and apksigner.
 
-  IncompatibleClassChangeError: String does not implement OeH2scV0n
-  at TdWgjhvIa.f6rOkeW(...)
+Final acceptance still requires installing on the Xiaomi Android 12 device and
+checking these user-visible behaviors:
+1. Opening Tools displays the separate workspace UI.
+2. It does not show Move Camera or Parameters.
+3. It does not add a frame, layer or timeline item.
+4. Closing Tools returns to the same editor/project state.
+5. Existing Camera category still works normally.
 
-The injected renderer call has this argument contract:
-  arg 1: int category identifier
-  arg 2: I5TUgJER Compose callback wrapper
-  arg 3: A9wpCYS Compose composer
-  arg 4: OeH2scV0n click callback
-  arg 5: String category label
+STATUS HONESTY
+--------------
+The workspace shell is not a finished suite of editing tools. The module cards
+are placeholders for future implementation. Static/build tests cannot prove
+the device UI works; do not call it device-tested until it has been opened and
+exercised on the target phone. Record any new crash report exactly, including
+the exception type, class/method and Android stack trace.
 
-The original injected DEX block sourced arg 4 from register v9. That was
-incorrect because the register allocator had reused v9 for the previous
-category's String label by the end of the existing category-row sequence.
-The synthetic TdWgjhvIa wrapper then attempted invoke-interface on that String,
-causing the crash when the Tools tab was opened/tapped.
-
-The callback still available at the insertion point is in v3. The correction
-changes the move-object/from16 instruction for renderer arg 4 from:
-
-  move-object/from16 v28, v9
-
-to:
-
-  move-object/from16 v28, v3
-
-The repair script verifies the target method signature, the exact Tools
-insertion sequence, the renderer/wrapper method IDs, the expected code-item
-shape, and the final DEX checksum/signature. It changes classes.dex only.
-Do not change this back to v9. Do not pass the Tools label String into the
-OeH2scV0n callback argument.
-
-How to add actual Tools content
--------------------------------
-1. Treat category ID 29 as the current Tools placeholder ID. Verify this
-   against the exact base APK before changing it; obfuscated builds may differ.
-2. Find the category selection dispatch / packed-switch used by the editor's
-   content panel. The current Tools item is deliberately beyond the existing
-   category-content cases, so its panel is empty. Add an explicit case for ID
-   29 (or a deliberately chosen new stable ID) that renders the Tools screen.
-3. Keep the existing category-row renderer contract unchanged. The fourth
-   parameter to smRyB1C.ul9uLJUM is an OeH2scV0n callback, not a String or label.
-   The fifth parameter is the String label.
-4. Use existing app components, state patterns, dialogs, and navigation flows
-   as references. Do not invent Compose signatures from method names alone;
-   inspect JADX and smali call sites and their actual register types.
-5. Prefer implementing the Tools page through its content-dispatch path rather
-   than adding more instructions to the category-row method. Keep the tab row
-   patch small and stable.
-6. Add static tests for the new category dispatch and UI entry point. Verify
-   all invoke argument types, register liveness at insertion points, code-item
-   outs_size, code offsets, DEX map offsets/counts, SHA-1 and Adler-32.
-7. Re-run the full GitHub Actions workflow. A successful APK package parse,
-   ZIP check, alignment and signature are not proof that the screen works.
-   The final acceptance test must open the Tools tab on an Android device and
-   exercise its first screen and actions.
-
-Build and install cautions
---------------------------
-- Current package ID is com.eureka.keytools; original com.alluka.keyflawx is a
-  separate installed package and should not be removed.
-- The Actions workflow currently falls back to a temporary signing key if no
-  persistent signing secrets are configured. A new build may therefore require
-  uninstalling the previous com.eureka.keytools test build before installing.
-- Keep build verification separate from physical device verification. Do not
-  claim runtime testing unless the app has actually been opened and exercised
-  on the target phone.
-- Target phone details from the supplied crash report: Xiaomi M2004J19C,
-  Android 12 / API 31, arm64-v8a, Mali-G52, 393dp width / 440 dpi.
-
-Source material
----------------
-The repository has no original Kotlin/Java application source for the full
-app. The reference material generated by the decompile workflow is a reverse-
-engineering reference (Apktool smali and JADX output), not an editable source
-project. Always validate obfuscated descriptors against the exact APK being
-patched.
-
-Latest callback-fix build (2026-12-18)
---------------------------------------
-GitHub Actions workflow: Build signed KeyflawX mod APK
-Run #113: https://github.com/ummlsjnjans/eureka/actions/runs/50405826304
-Commit: e153cd8a49aa7c6039939a5d5178cfe966ca4da9
-Artifact ID: 17275232233
-Artifact name: keyflawx-tools-category
-
-Callback-fix build checks passed:
-- DEX outs_size repair: 5 -> 15
-- Tools callback register repair: v9 (String) -> v3 (OeH2scV0n)
-- Tools category static regression test
-- Existing account/startup/native identity patch tests
-- Android aapt package and resource parsing
-- APK ZIP integrity and zipalign
-- APK signature verification: v2 and v3
-
-Built APK:
-Package: com.eureka.keytools
-Version name: 1.7.1
-Version code: 46
-SHA-256: 57ba2f0cc6459a7f5c9bd544b9dca32968a401678e8389a97d7198220c9ef83c
-Target invoke method: LaAnFuSNNh;->invoke(Object,Object)
-Target code_item: 32 registers, 3 incoming words, 15 outgoing words, 426 code units
-
-Important verification limitation:
-The corrected DEX was inspected locally and the APK was built, parsed, aligned,
-and signature-verified. It has NOT yet been physically opened on the target
-Xiaomi phone after this callback correction. Device confirmation is still
-required before calling the Tools tab fully runtime-verified.
+For the next AI:
+Continue from this branch. Preserve all existing work. Do not claim feature
+completion just because the APK compiles or the Tools dialog is visible.
