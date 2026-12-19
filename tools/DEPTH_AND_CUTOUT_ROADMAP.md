@@ -51,3 +51,38 @@ Tools now presents one genuine, verified route: it opens the app's existing
 Effect Suites manager (\`SuiteOnClick.INSTANCE.f6rOkeW()\`) through reflection so
 this helper DEX does not depend on obfuscated application symbols at compile
 time. Opening the workspace does not touch the current layer or timeline.
+
+
+## Performance profile and actual Tools workflows
+
+### Depth
+
+- **Still / paused frame:** Detailed uses the pinned Depth Anything V2 Small LiteRT model at 686 x 518.
+- **Video preview:** Realtime remains the existing 256 x 256 model. Do not force Detailed inference on every frame for the Mali-G52.
+- The current renderer already compares nearby frames and may reuse a previous depth result when a frame changes only slightly. This reduces repeated inference for near-identical frames; it is not optical-flow propagation and does not make a heavy model free.
+- Keep one model path selected and loaded; do not create a new interpreter/session per frame. The current app uses LiteRT's GPU-first path with CPU fallback.
+- Final high-quality export can take longer than preview. Do not promise a fixed one-minute or zero-lag bound without measuring the clip and device.
+- The detailed model is relative depth; results are not calibrated metres.
+
+### Background remover
+
+- **Still image:** Interactive Segmenter provides a subject/object selection mask after the user taps or marks the region; AI Matte Refine polishes an existing alpha. Chroma Key Pro can remove a uniform green/blue screen without AI inference.
+- **Video:** The existing Roto Brush supports video layers. The user paints foreground/background cues and runs Track whole clip; AI Matte Refine can then clean the matte.
+- This is not yet an automatic arbitrary-object one-tap video remover. A lightweight person-only selfie-segmentation model could be a future fast path, but it must be integrated into the editor's alpha/layer pipeline and benchmarked before shipping.
+
+### Relight Lite
+
+- Relight Lite Studio 1.0.0 is a separate API 1 \`.kfplug\` effect suite in the companion \`ummlsjnjans/plugins\` repository.
+- One GLSL ES 1.00 pass, 13 scalar controls, 3 presets, 5 texture reads per output pixel, and premultiplied-alpha output.
+- It is a 2.5D luminance-gradient relight for image/video layers. It does not use the depth map and is not a true 3D/depth-geometry light reconstruction.
+- The Tools screen opens the native Effect Suites manager for \`.kfpack\` effects and opens the hosted \`.kfplug\` download for Relight Lite. Install the plugin from Settings → Plugins → Install from file.
+
+### Mali-G52 acceptance gate
+
+Before calling the app lag-free, measure on the actual target phone at 720p and 1080p:
+1. Realtime depth preview inference median and p95.
+2. Detailed depth single-frame inference median and p95.
+3. Video playback/export with Depth & Cutout effects and Relight Lite enabled.
+4. Peak memory, thermal throttling and dropped frames over a sustained clip.
+
+Desktop shader compilation and APK build success do not prove Mali-G52 frame time. The only honest "no lag" claim comes after these device tests.
