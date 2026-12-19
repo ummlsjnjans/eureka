@@ -82,14 +82,22 @@ tools/repair_tools_callback_register.py
 tools/build_tools_workspace.py.gz.b64
     Disassembles classes.dex, replaces the Tools renderer callback with
     ToolsClickCallback.INSTANCE, attaches MainActivity to ToolsOverlay, builds
-    all helper Java classes into classes4.dex and preserves other APK payloads.
+    all helper Java classes (including generated anonymous listener classes)
+    into classes4.dex and preserves other APK payloads.
 
 tools/test_tools_workspace.py.gz.b64
     Checks expected DEX files, Tools callback / UI strings, DEX checksums and
     archive CRC integrity.
 
-tools/tools_workspace_sources.tar.gz.b64
-    Contains ToolsOverlay.java and ToolsClickCallback.java.
+tools/ToolsOverlay.java
+    Dedicated Android Dialog workspace UI. Module cards are placeholders.
+
+tools/ToolsClickCallback.java
+    Dedicated OeH2scV0n callback that opens ToolsOverlay and returns Kotlin Unit.
+
+tools/patch_tools_builder.py
+    Patches the generated builder's input check so the Maven Smali classpath
+    is treated as a directory containing baksmali-2.5.2.jar and smali-2.5.2.jar.
 
 tools/isolate_keyflawx_dex_patch.py
     Isolates the toolbar patch's DEX changes from its unwanted manifest rewrite.
@@ -145,3 +153,28 @@ the exception type, class/method and Android stack trace.
 For the next AI:
 Continue from this branch. Preserve all existing work. Do not claim feature
 completion just because the APK compiles or the Tools dialog is visible.
+ 
+LATEST VERIFIED BUILD
+---------------------
+GitHub Actions run #135:
+https://github.com/ummlsjnjans/eureka/actions/runs/50424212559
+Artifact:
+https://github.com/ummlsjnjans/eureka/actions/runs/50424212559/artifacts/17282866988
+Source commit used for this build:
+b3df2e48a330d1ff12df1b8bb889aaebdd5a5e36
+
+Output APK:
+- Package: com.eureka.keytools
+- Version: 1.7.1, versionCode 46
+- Size: 128,384,993 bytes
+- SHA-256: 7a8c778d678f6600b6270a9040528357cb9c40c7b730584a9628c2aff9b74471
+- Signature schemes v2 and v3 verified.
+- Android aapt parsing, ZIP integrity, DEX SHA-1/Adler-32, zipalign and
+  Tools workspace regression tests passed.
+
+This is build/static verification only. It has NOT been installed or
+device-tested on the target Xiaomi phone. The current Tools UI is a separate
+workspace dialog with six visual placeholder cards; no real editing actions
+are connected yet. A test build uses a one-run temporary signing key, so the
+previous modified package must be uninstalled before installing this APK.
+Do not uninstall the original com.alluka.keyflawx package.
