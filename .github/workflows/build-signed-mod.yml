@@ -288,7 +288,6 @@ jobs:
           # attach the editor Activity for a safe dialog window, and add the UI DEX.
           base64 -d tools/build_tools_workspace.py.gz.b64 | gzip -dc > tools/build_tools_workspace.py
           base64 -d tools/test_tools_workspace.py.gz.b64 | gzip -dc > tools/test_tools_workspace.py
-          base64 -d tools/tools_workspace_sources.tar.gz.b64 | tar -xz -C tools
           python3 tools/build_tools_workspace.py \
             work/tools-tab-isolated.apk work/tools-workspace.apk \
             --smali-tool-jar "$RUNNER_TEMP/smali-tools" \
