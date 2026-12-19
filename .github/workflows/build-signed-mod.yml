@@ -175,10 +175,10 @@ jobs:
           MODEL_SHA256="f74509422e4a9270a354b249a9193abdd4903354be63701262238a7f4b869611"
           MODEL_REVISION="178427e448dbf4da93b1e7b1b2abc103ad329bd6"
           MODEL_BASE="https://huggingface.co/litert-community/depth-anything-v2-small/resolve/$MODEL_REVISION"
-          curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \\
+          curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \
             "$MODEL_BASE/tflite/depth_anything_v2_small_wi8_afp32.tflite" -o "$MODEL"
           echo "$MODEL_SHA256  $MODEL" | sha256sum --check --status
-          curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \\
+          curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \
             "$MODEL_BASE/LICENSE" -o "$LICENSE"
           grep -q "Apache License, Version 2.0" "$LICENSE"
           python3 tools/test_depth_model_patch.py
