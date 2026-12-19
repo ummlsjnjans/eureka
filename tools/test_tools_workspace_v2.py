@@ -17,6 +17,12 @@ REQUIRED_DEX_STRINGS = (
     b"Effect Suites is unavailable in this build.",
     b"com.alluka.keyflawx.effects.loader.SuiteOnClick",
     b"Your current project and timeline are left unchanged.",
+    b"Depth Anything V2 Small",
+    b"Background Remover",
+    b"Roto Brush",
+    b"Relight Lite",
+    b"Relight_Lite_Studio_1.0.0.kfplug",
+    b"Settings",
 )
 FORBIDDEN_UI_STRINGS = (b"MODULE SLOT", b"MODULE ACTIONS ARE NOT WIRED YET")
 
