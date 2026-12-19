@@ -166,6 +166,26 @@ jobs:
           test "$ACTUAL_SHA" = "$EXPECTED_SHA"
           keytool -printcert -jarfile input/base.apk > dist/base-apk-signer.txt 2>&1 || true
 
+      - name: Upgrade Detailed depth inference to Depth Anything V2 Small
+        run: |
+          set -euo pipefail
+          mkdir -p work/depth
+          MODEL="work/depth/depth_anything_v2_small_wi8_afp32.tflite"
+          LICENSE="work/depth/LICENSE-APACHE-2.0.txt"
+          MODEL_SHA256="f74509422e4a9270a354b249a9193abdd4903354be63701262238a7f4b869611"
+          MODEL_REVISION="178427e448dbf4da93b1e7b1b2abc103ad329bd6"
+          MODEL_BASE="https://huggingface.co/litert-community/depth-anything-v2-small/resolve/$MODEL_REVISION"
+          curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \\
+            "$MODEL_BASE/tflite/depth_anything_v2_small_wi8_afp32.tflite" -o "$MODEL"
+          echo "$MODEL_SHA256  $MODEL" | sha256sum --check --status
+          curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \\
+            "$MODEL_BASE/LICENSE" -o "$LICENSE"
+          grep -q "Apache License, Version 2.0" "$LICENSE"
+          python3 tools/test_depth_model_patch.py
+          python3 tools/patch_depth_model.py input/base.apk work/base-depth-v2.apk --model "$MODEL" --license "$LICENSE"
+          python3 tools/test_depth_model_asset.py work/base-depth-v2.apk
+          mv work/base-depth-v2.apk input/base.apk
+
       - name: Remove Telegram/account verification
         run: |
           set -euo pipefail
@@ -296,7 +316,7 @@ jobs:
             --android-jar "$ANDROID_HOME/platforms/android-35/android.jar" \
             --tools-overlay tools/ToolsOverlay.java \
             --tools-callback tools/ToolsClickCallback.java
-          python3 tools/test_tools_workspace.py work/tools-workspace.apk
+          python3 tools/test_tools_workspace_v2.py work/tools-workspace.apk
           mv work/tools-workspace.apk work/tools-tab-isolated.apk
           aapt dump badging work/identity-patched.apk > /dev/null
           aapt dump badging work/tools-tab-isolated.apk > /dev/null
@@ -307,6 +327,8 @@ jobs:
           echo "Output versionCode: 46" >> dist/app-identity.txt
           echo "Telegram/account verification removed; Java package/signer process-kill gate disabled; native package/certificate identity updated; native gate_verified helper adjusted." >> dist/app-identity.txt
           echo "Tools category opens a dedicated workspace dialog; opening it does not create a camera frame or edit the timeline." >> dist/app-identity.txt
+          echo "Detailed depth: Depth Anything V2 Small LiteRT model (pinned SHA-256); Realtime preview model unchanged." >> dist/app-identity.txt
+          echo "Tools workspace: compact Effects & Plugins screen opens the existing Effect Suites manager." >> dist/app-identity.txt
           echo "No Apktool decode/rebuild or APK overlay is used." >> dist/app-identity.txt
 
       - name: Recheck both requested patches in final unsigned APK
@@ -320,7 +342,8 @@ jobs:
           python3 tools/test_native_gate_verified.py work/identity-patched.apk \
             --new-package com.eureka.keytools \
             --signer-sha256 "$EUREKA_CERT_SHA256"
-          python3 tools/test_tools_workspace.py work/identity-patched.apk
+          python3 tools/test_tools_workspace_v2.py work/identity-patched.apk
+          python3 tools/test_depth_model_asset.py work/identity-patched.apk
           unzip -tq work/identity-patched.apk
 
       - name: Align APK
