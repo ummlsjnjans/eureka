@@ -308,7 +308,8 @@ jobs:
           # attach the editor Activity for a safe dialog window, and add the UI DEX.
           # Use the native Tools Studio implementation: image depth, interactive
           # still-image cutout, video Roto Brush guidance, and first-party Relight.
-          base64 -d tools/ToolsOverlay.java.gz.b64 | gzip -dc > tools/ToolsOverlay.java
+          # Compile the maintained ToolsOverlay.java source directly.
+          test -s tools/ToolsOverlay.java
           # Builder is stored as plain source to avoid lossy encoded-source transport.
           test -s tools/build_tools_workspace.py
           python3 tools/build_tools_workspace.py \
@@ -330,7 +331,7 @@ jobs:
           echo "Telegram/account verification removed; Java package/signer process-kill gate disabled; native package/certificate identity updated; native gate_verified helper adjusted." >> dist/app-identity.txt
           echo "Tools category opens a dedicated workspace dialog; opening it does not create a camera frame or edit the timeline." >> dist/app-identity.txt
           echo "Detailed depth: Depth Anything V2 Small LiteRT model (pinned SHA-256); Realtime preview model unchanged." >> dist/app-identity.txt
-          echo "Tools workspace: native Depth generation, Interactive Segmenter cutout, video Roto Brush workflow, and Relight shader registered in the in-app effect catalog." >> dist/app-identity.txt
+          echo "Tools workspace: Effect Suites manager entry points plus Performance Lab (8-second UI frame pacing, memory and thermal diagnostics)." >> dist/app-identity.txt
           echo "No Apktool decode/rebuild or APK overlay is used." >> dist/app-identity.txt
 
       - name: Recheck both requested patches in final unsigned APK
