@@ -52,10 +52,21 @@ jobs:
           set -euo pipefail
           SDKMANAGER="$(command -v sdkmanager)"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" "platform-tools" "build-tools;35.0.0"
+          "$SDKMANAGER" "platform-tools" "build-tools;35.0.0" "platforms;android-35"
           test -x "$ANDROID_HOME/build-tools/35.0.0/zipalign"
           test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
           echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+
+      - name: Download pinned Smali disassembler and assembler
+        run: |
+          set -euo pipefail
+          MAVEN=https://repo.maven.apache.org/maven2/org/smali
+          curl --fail --location --silent --show-error --retry 3 "$MAVEN/baksmali/2.5.2/baksmali-2.5.2.jar" -o "$RUNNER_TEMP/baksmali.jar"
+          curl --fail --location --silent --show-error --retry 3 "$MAVEN/smali/2.5.2/smali-2.5.2.jar" -o "$RUNNER_TEMP/smali.jar"
+          java -jar "$RUNNER_TEMP/baksmali.jar" --version
+          java -jar "$RUNNER_TEMP/smali.jar" --version
+          test -x "$ANDROID_HOME/build-tools/35.0.0/d8"
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
 
       - name: Find original KeyflawX 1.7.1 APK in Releases
         id: base_apk
@@ -234,6 +245,21 @@ jobs:
             work/tools-tab-isolated.apk work/tools-tab-callback-fixed.apk
           mv work/tools-tab-callback-fixed.apk work/tools-tab-isolated.apk
           python3 tools/test_real_tools_tab.py work/tools-tab-isolated.apk --package com.eureka.keytools
+          # Replace the temporary Camera callback with a dedicated Tools callback,
+          # attach the editor Activity for a safe dialog window, and add the UI DEX.
+          base64 -d tools/build_tools_workspace.py.gz.b64 | gzip -dc > tools/build_tools_workspace.py
+          base64 -d tools/test_tools_workspace.py.gz.b64 | gzip -dc > tools/test_tools_workspace.py
+          base64 -d tools/tools_workspace_sources.tar.gz.b64 | tar -xz -C tools
+          python3 tools/build_tools_workspace.py \
+            work/tools-tab-isolated.apk work/tools-workspace.apk \
+            --baksmali "$RUNNER_TEMP/baksmali.jar" \
+            --smali "$RUNNER_TEMP/smali.jar" \
+            --d8 "$ANDROID_HOME/build-tools/35.0.0/d8" \
+            --android-jar "$ANDROID_HOME/platforms/android-35/android.jar" \
+            --tools-overlay tools/ToolsOverlay.java \
+            --tools-callback tools/ToolsClickCallback.java
+          python3 tools/test_tools_workspace.py work/tools-workspace.apk
+          mv work/tools-workspace.apk work/tools-tab-isolated.apk
           aapt dump badging work/identity-patched.apk > /dev/null
           aapt dump badging work/tools-tab-isolated.apk > /dev/null
           aapt dump resources work/tools-tab-isolated.apk > /dev/null
@@ -242,7 +268,7 @@ jobs:
           echo "Base APK: KeyflawX 1.7.1 (source versionCode 45)" >> dist/app-identity.txt
           echo "Output versionCode: 46" >> dist/app-identity.txt
           echo "Telegram/account verification removed; Java package/signer process-kill gate disabled; native package/certificate identity updated; native gate_verified helper adjusted." >> dist/app-identity.txt
-          echo "Tools category tab added to the real editor category toolbar; selected Tools page is empty." >> dist/app-identity.txt
+          echo "Tools category opens a dedicated workspace dialog; opening it does not create a camera frame or edit the timeline." >> dist/app-identity.txt
           echo "No Apktool decode/rebuild or APK overlay is used." >> dist/app-identity.txt
 
       - name: Recheck both requested patches in final unsigned APK
@@ -256,7 +282,7 @@ jobs:
           python3 tools/test_native_gate_verified.py work/identity-patched.apk \
             --new-package com.eureka.keytools \
             --signer-sha256 "$EUREKA_CERT_SHA256"
-          python3 tools/test_real_tools_tab.py work/identity-patched.apk --package com.eureka.keytools
+          python3 tools/test_tools_workspace.py work/identity-patched.apk
           unzip -tq work/identity-patched.apk
 
       - name: Align APK
@@ -290,7 +316,7 @@ jobs:
           if [ "$EUREKA_SIGNING_MODE" = "temporary-test" ]; then
             cat > dist/INSTALL-NOTE.txt <<'EOF'
           This build uses the separate package ID com.eureka.keytools, so it
-          does not replace the original com.alluka.keyflawx installation. It adds a Tools tab beside Media, 3D, Text, Solid, Adjustment, Null, Shapes, Vector and Camera; the Tools page is initially empty.
+          does not replace the original com.alluka.keyflawx installation. Tools opens a separate workspace dialog and does not create a camera frame or change the timeline. Module cards are visual placeholders until individual editor actions are connected.
           It is signed with a temporary one-run test key. For a later test
           build, uninstall this modified package first unless a persistent
           GitHub Actions signing key is configured. The original app is not
