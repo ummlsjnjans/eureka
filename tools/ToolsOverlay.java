@@ -293,7 +293,7 @@ public final class ToolsOverlay {
         TextView title = text(activity, "Install Relight Lite", 19, TEXT, true);
         panel.addView(title);
         TextView instructions = text(activity,
-            "1. Download Relight_Lite_Studio_1.0.0.kfplug from the project repository.\\n\\n2. Open Settings → Plugins → Install from file.\\n\\n3. Select the .kfplug file.\\n\\n4. Add Relight Lite from the Plugin shelf on an image or video layer.",
+            "1. Download Relight_Lite_Studio_1.0.0.kfplug from the project repository.\n\n2. Open Settings → Plugins → Install from file.\n\n3. Select the .kfplug file.\n\n4. Add Relight Lite from the Plugin shelf on an image or video layer.",
             12, MUTED, false);
         instructions.setLineSpacing(dp(activity, 3), 1.0f);
         LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(-1, -2);
