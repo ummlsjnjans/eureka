@@ -1,0 +1,63 @@
+name: Performance Lab source validation
+
+on:
+  push:
+    branches: [perf/tools-performance-lab]
+    paths:
+      - "tools/ToolsOverlay.java"
+      - "tools/test_performance_lab_source.py"
+      - "tools/test_performance_lab_dex.py"
+      - ".github/workflows/performance-lab-source-check.yml"
+  pull_request:
+    branches: [feat/depth-v2-tools-studio]
+    paths:
+      - "tools/ToolsOverlay.java"
+      - "tools/test_performance_lab_source.py"
+      - "tools/test_performance_lab_dex.py"
+      - ".github/workflows/performance-lab-source-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  compile-diagnostics-helper:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Configure Android SDK
+        run: |
+          set -euo pipefail
+          SDK_ROOT="$ANDROID_HOME"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          test -n "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "build-tools;35.0.0" "platforms;android-35"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+
+      - name: Run source guardrails
+        run: python3 tools/test_performance_lab_source.py tools/ToolsOverlay.java
+
+      - name: Compile ToolsOverlay against Android API stubs
+        run: |
+          set -euo pipefail
+          mkdir -p out/classes out/dex
+          javac -source 8 -target 8 \
+            -classpath "$ANDROID_HOME/platforms/android-35/android.jar" \
+            -d out/classes tools/ToolsOverlay.java
+          "$ANDROID_HOME/build-tools/35.0.0/d8" \
+            --min-api 23 \
+            --lib "$ANDROID_HOME/platforms/android-35/android.jar" \
+            --output out/dex \
+            $(find out/classes -name '*.class' -print)
+
+      - name: Verify compiled helper DEX
+        run: python3 tools/test_performance_lab_dex.py out/dex/classes.dex
