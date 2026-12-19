@@ -18,9 +18,9 @@ The **Tools** category is inserted into the actual editor category row that cont
 
 `Media · 3D · Text · Solid · Adjustment · Null · Shapes · Vector · Camera`
 
-Tools has its own category ID (29), uses the existing category-item renderer and callback factory, and opens an initially empty category page. No individual tools have been added yet.
+Tools has its own category ID (29). Its click handler is now intended to use a dedicated `ToolsClickCallback`, not the existing Camera callback. That handler opens a separate Tools workspace dialog and does not create an editor frame/layer or change the timeline. The dialog contains UI slots for Layer & Transform, Animation, Color & Visual, Timeline, Project and Export.
 
-This is separate from the Scripts side panels. Neither side Scripts panel was modified.
+**Important:** these cards are only the workspace UI shell. The individual editing tools/actions are not implemented yet. The Scripts side panels are separate and were not modified.
 
 ### APK parsing repair
 
@@ -34,14 +34,14 @@ The previous toolbar patcher was rewriting `AndroidManifest.xml` while it insert
 ### Build and test result
 
 GitHub Actions run 50377322131 completed successfully:
-- The actual `LaAnFuSNNh.invoke` category row includes the Tools renderer call.
-- A dedicated category ID 29 is present, with the label "Tools".
+- The actual `LaAnFuSNNh.invoke` category row includes category ID 29, labelled "Tools".
+- The latest workspace candidate redirects the row callback to a custom `ToolsClickCallback` and installs a `ToolsOverlay` Activity hook.
 - The launcher resolves to `com.angkin.keyflow.MainActivity`.
-- The Tools category page is empty by design.
+- The workspace shell is visually populated, but its module cards remain placeholders until each editor action is implemented.
 - Manifest and resource-table parsing passed Android's `aapt` checks.
 - DEX integrity/checksums, APK alignment, ZIP integrity, and APK v2/v3 signature verification passed.
 
-These are build/parser checks. The APK has not yet been installed and tested on the target phone.
+These are static/build checks only. The latest workspace candidate has not yet been installed and tested on the target phone; do not infer runtime success from APK compilation.
 
 ### Installation and data
 
@@ -55,6 +55,10 @@ The replacement also uses a temporary one-run signing key. A future build with a
 
 - Workflow: `.github/workflows/build-signed-mod.yml`
 - Toolbar patch source: `tools/patch_real_tools_tab.py.gz.b64`
+- Tools workspace builder: `tools/build_tools_workspace.py.gz.b64`
+- Tools workspace regression test: `tools/test_tools_workspace.py.gz.b64`
+- Workspace Java sources: `tools/tools_workspace_sources.tar.gz.b64`
+- Detailed AI handoff: `TOOLS-TAB-IMPLEMENTATION-HANDOFF.txt`
 - Toolbar regression test: `tools/test_real_tools_tab.py.gz.b64`
 - DEX-only archive isolation: `tools/isolate_keyflawx_dex_patch.py`
 - Manifest/resource identity patch: `tools/patch_manifest_identity.py`
