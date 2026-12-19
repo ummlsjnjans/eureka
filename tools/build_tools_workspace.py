@@ -138,7 +138,7 @@ def build_helper_dex(args, work: Path) -> bytes:
         encoding="utf-8",
     )
     stub_sources = [str(stubs / "EevsR.java"), str(stubs / "OeH2scV0n.java"), str(stubs / "RHta768t.java")]
-    run(["javac", "-source", "8", "-target", "8", "-bootclasspath", str(args.android_jar),
+    run(["javac", "-source", "8", "-target", "8",
          "-d", str(stub_classes), *stub_sources])
     stub_jar = work / "compile-stubs.jar"
     with zipfile.ZipFile(stub_jar, "w", compression=zipfile.ZIP_DEFLATED) as jar:
@@ -146,8 +146,12 @@ def build_helper_dex(args, work: Path) -> bytes:
             jar.write(stub_classes / name, name)
 
     source_paths = [args.tools_overlay, args.tools_callback]
-    run(["javac", "-source", "8", "-target", "8", "-bootclasspath", str(args.android_jar),
-         "-classpath", str(stub_jar), "-d", str(app_classes), *[str(x) for x in source_paths]])
+    # Use the JDK Java 8 runtime signatures for LambdaMetafactory and related
+    # language support, while android.jar remains a regular classpath dependency.
+    # D8 then desugars lambda call sites for minSdk 23.
+    run(["javac", "-source", "8", "-target", "8",
+         "-classpath", os.pathsep.join((str(stub_jar), str(args.android_jar))),
+         "-d", str(app_classes), *[str(x) for x in source_paths]])
     program_classes = sorted(str(path) for path in app_classes.rglob("*.class"))
     if not any(path.endswith("ToolsClickCallback.class") for path in program_classes):
         fail("ToolsClickCallback.class was not produced by javac")
