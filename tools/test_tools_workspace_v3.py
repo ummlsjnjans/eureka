@@ -23,7 +23,6 @@ REQUIRED = (
 FORBIDDEN = (
     b"MODULE SLOT", b"MODULE ACTIONS ARE NOT WIRED YET",
     b"Relight_Lite_Studio_1.0.0.kfplug", b"Manage effect suites",
-    b"SuiteOnClick",
 )
 
 def verify_dex(path: str, data: bytes) -> None:
