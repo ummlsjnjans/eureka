@@ -287,29 +287,7 @@ jobs:
           # Replace the temporary Camera callback with a dedicated Tools callback,
           # attach the editor Activity for a safe dialog window, and add the UI DEX.
           base64 -d tools/build_tools_workspace.py.gz.b64 | gzip -dc > tools/build_tools_workspace.py
-          # Smali runtime dependencies are a directory of jars, not one file.
-          python3 - <<'PY'
-          from pathlib import Path
-          path = Path("tools/build_tools_workspace.py")
-          source = path.read_text(encoding="utf-8")
-          old = '''    for p in (args.input_apk, args.smali_tool_jar, args.d8, args.android_jar,
-              args.tools_overlay, args.tools_callback):
-        if not p.is_file():
-            fail(f"Required input is missing: {p}")'''
-          new = '''    for p in (args.input_apk, args.d8, args.android_jar,
-              args.tools_overlay, args.tools_callback):
-        if not p.is_file():
-            fail(f"Required input is missing: {p}")
-    if not args.smali_tool_jar.is_dir():
-        fail(f"Smali tool path is not a directory: {args.smali_tool_jar}")
-    for tool_name in ("baksmali-2.5.2.jar", "smali-2.5.2.jar"):
-        if not (args.smali_tool_jar / tool_name).is_file():
-            fail(f"Missing pinned Smali dependency: {args.smali_tool_jar / tool_name}")'''
-          if source.count(old) != 1:
-              raise SystemExit("Expected builder input-validation block exactly once")
-          path.write_text(source.replace(old, new), encoding="utf-8")
-          print("Tools builder directory validation patched and checked.")
-          PY
+          python3 tools/patch_tools_builder.py tools/build_tools_workspace.py
           base64 -d tools/test_tools_workspace.py.gz.b64 | gzip -dc > tools/test_tools_workspace.py
           python3 tools/build_tools_workspace.py \
             work/tools-tab-isolated.apk work/tools-workspace.apk \
