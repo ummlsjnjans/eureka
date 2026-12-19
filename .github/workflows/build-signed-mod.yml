@@ -309,8 +309,8 @@ jobs:
           # Use the native Tools Studio implementation: image depth, interactive
           # still-image cutout, video Roto Brush guidance, and first-party Relight.
           base64 -d tools/ToolsOverlay.java.gz.b64 | gzip -dc > tools/ToolsOverlay.java
-          base64 -d tools/build_tools_workspace.py.gz.b64 | gzip -dc > tools/build_tools_workspace.py
-          python3 tools/patch_tools_builder.py tools/build_tools_workspace.py
+          # Builder is stored as plain source to avoid lossy encoded-source transport.
+          test -s tools/build_tools_workspace.py
           python3 tools/build_tools_workspace.py \
             work/tools-tab-isolated.apk work/tools-workspace.apk \
             --smali-tool-jar "$RUNNER_TEMP/smali-tools" \
