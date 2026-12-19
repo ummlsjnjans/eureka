@@ -2,6 +2,7 @@ package com.eureka.keytools;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.DialogInterface;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -125,7 +126,11 @@ public final class ToolsOverlay {
             attributes.dimAmount=0.68f;
             window.setAttributes(attributes);
         }
-        dialog.setOnDismissListener(d -> { if (currentDialog==dialog) currentDialog=null; });
+        dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(DialogInterface ignored) {
+                if (currentDialog==dialog) currentDialog=null;
+            }
+        });
         dialog.show();
         if (window != null) {
             int width=Math.min(activity.getResources().getDisplayMetrics().widthPixels-dp(activity,24),dp(activity,560));
