@@ -306,9 +306,12 @@ jobs:
           python3 tools/test_real_tools_tab.py work/tools-tab-isolated.apk --package com.eureka.keytools
           # Replace the temporary Camera callback with a dedicated Tools callback,
           # attach the editor Activity for a safe dialog window, and add the UI DEX.
+          # Use the native Tools Studio implementation: image depth, interactive
+          # still-image cutout, video Roto Brush guidance, and first-party Relight.
+          base64 -d tools/ToolsOverlay.java.gz.b64 | gzip -dc > tools/ToolsOverlay.java
           base64 -d tools/build_tools_workspace.py.gz.b64 | gzip -dc > tools/build_tools_workspace.py
           python3 tools/patch_tools_builder.py tools/build_tools_workspace.py
-          base64 -d tools/test_tools_workspace.py.gz.b64 | gzip -dc > tools/test_tools_workspace.py
+          base64 -d tools/test_tools_workspace_v3.py.gz.b64 | gzip -dc > tools/test_tools_workspace_v3.py
           python3 tools/build_tools_workspace.py \
             work/tools-tab-isolated.apk work/tools-workspace.apk \
             --smali-tool-jar "$RUNNER_TEMP/smali-tools" \
@@ -316,7 +319,7 @@ jobs:
             --android-jar "$ANDROID_HOME/platforms/android-35/android.jar" \
             --tools-overlay tools/ToolsOverlay.java \
             --tools-callback tools/ToolsClickCallback.java
-          python3 tools/test_tools_workspace_v2.py work/tools-workspace.apk
+          python3 tools/test_tools_workspace_v3.py work/tools-workspace.apk
           mv work/tools-workspace.apk work/tools-tab-isolated.apk
           aapt dump badging work/identity-patched.apk > /dev/null
           aapt dump badging work/tools-tab-isolated.apk > /dev/null
@@ -328,7 +331,7 @@ jobs:
           echo "Telegram/account verification removed; Java package/signer process-kill gate disabled; native package/certificate identity updated; native gate_verified helper adjusted." >> dist/app-identity.txt
           echo "Tools category opens a dedicated workspace dialog; opening it does not create a camera frame or edit the timeline." >> dist/app-identity.txt
           echo "Detailed depth: Depth Anything V2 Small LiteRT model (pinned SHA-256); Realtime preview model unchanged." >> dist/app-identity.txt
-          echo "Tools workspace: Depth (Detailed DA-V2 for stills / Realtime for video), Background Remover (interactive still selection / Roto Brush video), and Relight Lite plugin download." >> dist/app-identity.txt
+          echo "Tools workspace: native Depth generation, Interactive Segmenter cutout, video Roto Brush workflow, and Relight shader registered in the in-app effect catalog." >> dist/app-identity.txt
           echo "No Apktool decode/rebuild or APK overlay is used." >> dist/app-identity.txt
 
       - name: Recheck both requested patches in final unsigned APK
@@ -342,7 +345,7 @@ jobs:
           python3 tools/test_native_gate_verified.py work/identity-patched.apk \
             --new-package com.eureka.keytools \
             --signer-sha256 "$EUREKA_CERT_SHA256"
-          python3 tools/test_tools_workspace_v2.py work/identity-patched.apk
+          python3 tools/test_tools_workspace_v3.py work/identity-patched.apk
           python3 tools/test_depth_model_asset.py work/identity-patched.apk
           unzip -tq work/identity-patched.apk
 
