@@ -311,7 +311,6 @@ jobs:
           base64 -d tools/ToolsOverlay.java.gz.b64 | gzip -dc > tools/ToolsOverlay.java
           base64 -d tools/build_tools_workspace.py.gz.b64 | gzip -dc > tools/build_tools_workspace.py
           python3 tools/patch_tools_builder.py tools/build_tools_workspace.py
-          base64 -d tools/test_tools_workspace_v3.py.gz.b64 | gzip -dc > tools/test_tools_workspace_v3.py
           python3 tools/build_tools_workspace.py \
             work/tools-tab-isolated.apk work/tools-workspace.apk \
             --smali-tool-jar "$RUNNER_TEMP/smali-tools" \
