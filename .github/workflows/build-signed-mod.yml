@@ -82,7 +82,20 @@ jobs:
             </dependencies>
           </project>
           POM
+          cat > "$RUNNER_TEMP/maven-settings.xml" <<'SETTINGS'
+          <settings>
+            <mirrors>
+              <mirror>
+                <id>google-central-mirror</id>
+                <name>Google Cloud Maven Central mirror</name>
+                <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+                <mirrorOf>central</mirrorOf>
+              </mirror>
+            </mirrors>
+          </settings>
+          SETTINGS
           mvn --batch-mode --no-transfer-progress \
+            --settings "$RUNNER_TEMP/maven-settings.xml" \
             -f "$RUNNER_TEMP/smali-tools-pom.xml" \
             org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies \
             -DincludeScope=runtime \
