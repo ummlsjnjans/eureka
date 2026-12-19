@@ -278,7 +278,7 @@ jobs:
           base64 -d tools/tools_workspace_sources.tar.gz.b64 | tar -xz -C tools
           python3 tools/build_tools_workspace.py \
             work/tools-tab-isolated.apk work/tools-workspace.apk \
-            --smali-tool-jar "$RUNNER_TEMP/apktool.jar" \
+            --smali-tool-jar "$RUNNER_TEMP/smali-tools" \
             --d8 "$ANDROID_HOME/build-tools/35.0.0/d8" \
             --android-jar "$ANDROID_HOME/platforms/android-35/android.jar" \
             --tools-overlay tools/ToolsOverlay.java \
