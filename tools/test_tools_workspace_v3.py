@@ -19,6 +19,9 @@ REQUIRED = (
     b"onActivityResult", b"android/content/Intent;",
     b"depth/depth_model.tflite", b"depth/depth_fast.tflite",
     b"builtin_native_tools",
+    b"Performance Lab", b"Run 8-second frame test", b"Copy diagnostics",
+    b"Choreographer", b"getCurrentThermalStatus", b"FrameSampler",
+    b"UI frame pacing only", b"System available:",
 )
 FORBIDDEN = (
     b"MODULE SLOT", b"MODULE ACTIONS ARE NOT WIRED YET",
@@ -58,7 +61,7 @@ def main() -> int:
             for item in FORBIDDEN:
                 if item in joined:
                     raise ValueError(f"Deprecated placeholder/extension UI remains: {item.decode('utf-8', 'replace')}")
-        print("PASS native Tools Studio DEX integrity, depth model access, MediaPipe cutout, native Relight and image picker hook")
+        print("PASS Tools Studio DEX integrity, Performance Lab diagnostics, and APK archive checks")
         return 0
     except (OSError, ValueError, zipfile.BadZipFile) as exc:
         print(f"FAIL: {exc}", file=sys.stderr)
