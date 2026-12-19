@@ -57,40 +57,40 @@ jobs:
           test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
           echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
 
-      - name: Download Apktool bundle for DEX assembly
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Resolve pinned Smali and Baksmali dependencies
         run: |
           set -euo pipefail
-          APKTOOL_URL=$(python3 - <<'PY'
-          import json, os, urllib.request
-          request = urllib.request.Request(
-              "https://api.github.com/repos/iBotPeaches/Apktool/releases/latest",
-              headers={
-                  "Accept": "application/vnd.github+json",
-                  "Authorization": "Bearer " + os.environ["GH_TOKEN"],
-                  "X-GitHub-Api-Version": "2022-11-28",
-                  "User-Agent": "eureka-tools-workspace-builder",
-              },
-          )
-          with urllib.request.urlopen(request) as response:
-              release = json.load(response)
-          assets = [
-              asset for asset in release.get("assets", [])
-              if asset.get("name", "").startswith("apktool_")
-              and asset.get("name", "").endswith(".jar")
-          ]
-          if len(assets) != 1:
-              raise SystemExit(f"Expected one Apktool bundle, found {[a.get('name') for a in assets]}")
-          print(assets[0]["browser_download_url"])
-          print("Selected " + assets[0]["name"], file=__import__("sys").stderr)
-          PY
-          )
-          curl --fail --location --silent --show-error --retry 3 "$APKTOOL_URL" -o "$RUNNER_TEMP/apktool.jar"
-          jar tf "$RUNNER_TEMP/apktool.jar" | grep -F "org/jf/baksmali/Main.class"
-          jar tf "$RUNNER_TEMP/apktool.jar" | grep -F "org/jf/smali/Main.class"
-          java -cp "$RUNNER_TEMP/apktool.jar" org.jf.baksmali.Main --version
-          java -cp "$RUNNER_TEMP/apktool.jar" org.jf.smali.Main --version
+          command -v mvn
+          mkdir -p "$RUNNER_TEMP/smali-tools"
+          cat > "$RUNNER_TEMP/smali-tools-pom.xml" <<'POM'
+          <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>com.eureka</groupId>
+            <artifactId>smali-tools</artifactId>
+            <version>1.0</version>
+            <dependencies>
+              <dependency>
+                <groupId>org.smali</groupId>
+                <artifactId>baksmali</artifactId>
+                <version>2.5.2</version>
+              </dependency>
+              <dependency>
+                <groupId>org.smali</groupId>
+                <artifactId>smali</artifactId>
+                <version>2.5.2</version>
+              </dependency>
+            </dependencies>
+          </project>
+          POM
+          mvn --batch-mode --no-transfer-progress \
+            -f "$RUNNER_TEMP/smali-tools-pom.xml" \
+            org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies \
+            -DincludeScope=runtime \
+            -DoutputDirectory="$RUNNER_TEMP/smali-tools"
+          test -n "$(find "$RUNNER_TEMP/smali-tools" -name 'baksmali-2.5.2.jar' -print -quit)"
+          test -n "$(find "$RUNNER_TEMP/smali-tools" -name 'smali-2.5.2.jar' -print -quit)"
+          java -cp "$RUNNER_TEMP/smali-tools/*" org.jf.baksmali.Main --version
+          java -cp "$RUNNER_TEMP/smali-tools/*" org.jf.smali.Main --version
           test -x "$ANDROID_HOME/build-tools/35.0.0/d8"
           test -f "$ANDROID_HOME/platforms/android-35/android.jar"
 
